@@ -1,0 +1,7 @@
+# An example of the catalogue's form, not a real style.
+contract = 1
+id = "sample-note"
+intent = "A short note in a clean house look."
+kinds = "*"
+pieces = ["cdsb"]
+state = "agreed"

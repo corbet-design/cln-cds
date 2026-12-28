@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An example's `example.toml`.",
+  "properties": {
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "like": {
+      "default": true,
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "shows": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "note"
+  ],
+  "title": "ExampleToml",
+  "type": "object"
+}

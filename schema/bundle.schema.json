@@ -1,0 +1,653 @@
+{
+  "$defs": {
+    "Chosen": {
+      "additionalProperties": false,
+      "description": "The asked style.",
+      "properties": {
+        "commit": {
+          "description": "Of the catalogue's checkout.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "commit",
+        "intent"
+      ],
+      "type": "object"
+    },
+    "Descriptor": {
+      "additionalProperties": false,
+      "description": "The core of the OCI content descriptor: a reference to a file by content.",
+      "properties": {
+        "digest": {
+          "description": "`sha256:<64 hex>` of the file's bytes.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "size": {
+          "description": "In bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mediaType",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "EntryState": {
+      "enum": [
+        "draft",
+        "agreed"
+      ],
+      "type": "string"
+    },
+    "ExampleOverride": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "level",
+        "note"
+      ],
+      "type": "object"
+    },
+    "Exemplar": {
+      "additionalProperties": false,
+      "description": "A finished example that shows the design.",
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/File"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The name of its folder.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Why it is good.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "files",
+        "note"
+      ],
+      "type": "object"
+    },
+    "Fallback": {
+      "additionalProperties": false,
+      "properties": {
+        "asked": {
+          "type": "string"
+        },
+        "used": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asked",
+        "used"
+      ],
+      "type": "object"
+    },
+    "File": {
+      "additionalProperties": false,
+      "description": "One file of an exemplar.",
+      "properties": {
+        "descriptor": {
+          "$ref": "#/$defs/Descriptor"
+        },
+        "path": {
+          "description": "Relative to the piece.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "descriptor"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "What a layer is, bottom first.",
+      "oneOf": [
+        {
+          "enum": [
+            "campaign"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "own",
+          "description": "One of the own design pieces. Among them no key may be set twice.",
+          "type": "string"
+        },
+        {
+          "const": "client",
+          "description": "The client's design repository.",
+          "type": "string"
+        },
+        {
+          "const": "document",
+          "description": "The document's own overrides.",
+          "type": "string"
+        }
+      ]
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "commit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "commit"
+          ]
+        },
+        {
+          "properties": {
+            "digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "digest"
+          ]
+        }
+      ],
+      "description": "One source of the stack and the version of it that was read.",
+      "properties": {
+        "commit": {
+          "description": "For a git checkout.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context": {
+          "description": "Words of a client or campaign layer. Those of the own pieces are in the\nbundle's `pieces`.",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "type": "array"
+        },
+        "digest": {
+          "description": "For a file.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exemplars": {
+          "description": "Exemplars of a client or campaign layer.",
+          "items": {
+            "$ref": "#/$defs/Exemplar"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "name": {
+          "description": "Of a client or campaign layer: the last component of the path it was\nasked by, as given (a link is not followed, a file keeps its\nextension), so a caller can tell whose layer it holds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "For a client or campaign folder: where it is in its repository, empty\nat the top. With `commit` it is enough to read the layer again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "The piece; for a folder its repository, `<org>/<repo>` when the\ncheckout's `origin` is on a forge host listed in `CDS_FORGE_HOSTS`\nand the checkout's folder name otherwise; for a file its name. Never\nan address or a local path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Loaded": {
+      "additionalProperties": false,
+      "description": "What one piece says about the request.",
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "context": {
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "type": "array"
+        },
+        "exemplars": {
+          "items": {
+            "$ref": "#/$defs/Exemplar"
+          },
+          "type": "array"
+        },
+        "piece": {
+          "type": "string"
+        },
+        "rules": {
+          "additionalProperties": true,
+          "description": "The piece's rule files merged, the asked style's included.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "piece",
+        "commit",
+        "rules",
+        "context",
+        "exemplars"
+      ],
+      "type": "object"
+    },
+    "LoadedEntry": {
+      "additionalProperties": false,
+      "description": "One resolved category entry included in the bundle.",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "commit": {
+          "description": "The `HEAD` commit of that repository the entry was read from.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "digest": {
+          "description": "`sha256:` digest of the resolved entry.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/ShowExample"
+          },
+          "type": "array"
+        },
+        "fallbacks": {
+          "items": {
+            "$ref": "#/$defs/Fallback"
+          },
+          "type": "array"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ResolvedField"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/ResolvedPart"
+          },
+          "type": "array"
+        },
+        "piece": {
+          "description": "The category repository name, e.g. `cdsv`.",
+          "type": "string"
+        },
+        "references": {
+          "additionalProperties": {
+            "$ref": "#/$defs/LoadedEntry"
+          },
+          "type": "object"
+        },
+        "resolved": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/EntryState"
+        },
+        "words": {
+          "items": {
+            "$ref": "#/$defs/ShowWords"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "piece",
+        "commit",
+        "digest",
+        "asked",
+        "resolved",
+        "about",
+        "state",
+        "fields",
+        "words",
+        "examples"
+      ],
+      "type": "object"
+    },
+    "Origin": {
+      "additionalProperties": false,
+      "description": "Which layer set a merged key.",
+      "properties": {
+        "layer": {
+          "$ref": "#/$defs/Kind"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "description": "The commit of a checkout the answer was read from.",
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "piece": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "piece",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "Query": {
+      "additionalProperties": false,
+      "description": "What was asked.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "preset": {
+          "description": "Repeated as asked; no design preset format exists yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "style": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ResolvedField": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "example": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExampleOverride"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": true,
+        "valueAbout": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "level",
+        "about"
+      ],
+      "type": "object"
+    },
+    "ResolvedPart": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ResolvedField"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "about",
+        "level",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "ShowExample": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/File"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "like": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        },
+        "shows": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "id",
+        "shows",
+        "like",
+        "note",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ShowWords": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "path",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Text": {
+      "additionalProperties": false,
+      "description": "A text of `context/`.",
+      "properties": {
+        "path": {
+          "description": "Relative to the piece.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The answer of the door.",
+  "properties": {
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "entries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LoadedEntry"
+      },
+      "description": "Resolved entries from the style and `--entry`, keyed by category.",
+      "type": "object"
+    },
+    "layers": {
+      "description": "The stack, bottom first: own pieces, then what the request lays on top.",
+      "items": {
+        "$ref": "#/$defs/Layer"
+      },
+      "type": "array"
+    },
+    "loading": {
+      "$ref": "#/$defs/Pin",
+      "description": "The declaration that chose the pieces."
+    },
+    "pieces": {
+      "items": {
+        "$ref": "#/$defs/Loaded"
+      },
+      "type": "array"
+    },
+    "provenance": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Origin"
+      },
+      "description": "For every merged key (as TOML writes it, `a.b`) the layer that set it.",
+      "type": "object"
+    },
+    "query": {
+      "$ref": "#/$defs/Query"
+    },
+    "rules": {
+      "additionalProperties": true,
+      "description": "The rules of all layers merged.",
+      "type": "object"
+    },
+    "style": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Chosen"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "query",
+    "loading",
+    "layers",
+    "pieces",
+    "rules",
+    "provenance"
+  ],
+  "title": "Bundle",
+  "type": "object"
+}

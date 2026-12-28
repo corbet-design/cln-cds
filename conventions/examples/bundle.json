@@ -1,0 +1,68 @@
+{
+  "contract": 1,
+  "query": { "kind": "graphic.card", "style": "quiet-card" },
+  "loading": { "piece": "cdsa", "commit": "1111111111111111111111111111111111111111" },
+  "layers": [
+    { "kind": "own", "source": "cdsb", "commit": "2222222222222222222222222222222222222222" },
+    { "kind": "own", "source": "cdsg", "commit": "3333333333333333333333333333333333333333" },
+    {
+      "kind": "client",
+      "source": "acme/site",
+      "name": "acme",
+      "commit": "5555555555555555555555555555555555555555",
+      "path": "design"
+    },
+    {
+      "kind": "document",
+      "source": "overrides.toml",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "pieces": [
+    {
+      "piece": "cdsb",
+      "commit": "2222222222222222222222222222222222222222",
+      "rules": { "palette": { "accent": "#15803D" } },
+      "context": [{ "path": "context/brand.md", "text": "Brand signature.\n" }],
+      "exemplars": []
+    },
+    {
+      "piece": "cdsg",
+      "commit": "3333333333333333333333333333333333333333",
+      "rules": { "card": { "margin": 48, "confetti": false } },
+      "context": [
+        { "path": "styles/quiet-card/context/words.md", "text": "Few words.\n" }
+      ],
+      "exemplars": [
+        {
+          "id": "quiet-example",
+          "files": [
+            {
+              "path": "styles/quiet-card/exemplars/quiet-example/card.png",
+              "descriptor": {
+                "mediaType": "image/png",
+                "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "size": 0
+              }
+            }
+          ],
+          "note": "Nothing on it that asks for anything.\n"
+        }
+      ]
+    }
+  ],
+  "style": {
+    "id": "quiet-card",
+    "commit": "4444444444444444444444444444444444444444",
+    "intent": "Restrained cards with quiet typography."
+  },
+  "rules": {
+    "card": { "margin": 32, "confetti": false },
+    "palette": { "accent": "#0B5FA5" }
+  },
+  "provenance": {
+    "card.confetti": { "layer": "own", "source": "cdsg" },
+    "card.margin": { "layer": "document", "source": "overrides.toml" },
+    "palette.accent": { "layer": "client", "source": "acme/site" }
+  }
+}

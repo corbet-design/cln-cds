@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "EntryPart": {
+      "additionalProperties": false,
+      "description": "One part of an entry when `shape = \"parts\"`.",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "about"
+      ],
+      "type": "object"
+    },
+    "EntryState": {
+      "enum": [
+        "draft",
+        "agreed"
+      ],
+      "type": "string"
+    },
+    "FromRef": {
+      "additionalProperties": false,
+      "description": "Source reference for a mixed entry (`from` in `entry.toml`).",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "takes": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry",
+        "takes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An entry's `entry.toml`.",
+  "properties": {
+    "about": {
+      "type": "string"
+    },
+    "clear": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fields": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "from": {
+      "items": {
+        "$ref": "#/$defs/FromRef"
+      },
+      "type": "array"
+    },
+    "part": {
+      "items": {
+        "$ref": "#/$defs/EntryPart"
+      },
+      "type": "array"
+    },
+    "state": {
+      "$ref": "#/$defs/EntryState",
+      "default": "draft"
+    }
+  },
+  "required": [
+    "contract",
+    "about"
+  ],
+  "title": "EntryToml",
+  "type": "object"
+}

@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "Row": {
+      "additionalProperties": false,
+      "description": "One generator letter.",
+      "properties": {
+        "at": {
+          "description": "Where the wording is recorded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "covers": {
+          "description": "The pieces covered by the confirmation.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kinds": {
+          "description": "The kinds this generator takes; a kind also covers those below it.\nNone: the letter is not a generator and loads nothing.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "letter": {
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        "meaning": {
+          "description": "The letter's meaning.",
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pieces": {
+          "description": "Besides the pieces of `always`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "words": {
+          "description": "Confirmation wording.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "letter",
+        "meaning",
+        "kinds",
+        "pieces",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "description": "Where a row comes from.",
+      "oneOf": [
+        {
+          "const": "owner",
+          "description": "Confirmed by the project owner for the pieces in `covers`.",
+          "type": "string"
+        },
+        {
+          "const": "proposal",
+          "description": "Nobody but its writer has decided it.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "always": {
+      "description": "The pieces every generator loads.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "intro": {
+      "description": "Markdown above the table.",
+      "type": "string"
+    },
+    "outro": {
+      "description": "Markdown below the table.",
+      "type": "string"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/Row"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "always",
+    "intro",
+    "outro",
+    "rows"
+  ],
+  "title": "Loading",
+  "type": "object"
+}

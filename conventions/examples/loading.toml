@@ -1,0 +1,191 @@
+# An example of the form of `cdsa/loading.toml`, not the declaration itself.
+contract = 1
+always = ["cdsb"]
+intro = "An example."
+outro = "The end of the example."
+
+[[rows]]
+letter = "g"
+meaning = "graphics"
+kinds = ["graphic"]
+pieces = ["cdsg", "cdsl"]
+source = "owner"
+covers = ["cdsg"]
+words = "quoted words"
+at = "where they are recorded"
+
+[[rows]]
+letter = "e"
+meaning = "events"
+kinds = []
+pieces = []
+source = "proposal"
+note = "Makes no content"
+
+[[rows]]
+letter = "a"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "b"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "c"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "d"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "f"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "h"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "i"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "j"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "k"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "l"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "m"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "n"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "o"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "p"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "q"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "r"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "s"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "t"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "u"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "v"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "w"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "x"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "y"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"
+
+[[rows]]
+letter = "z"
+meaning = "not in this example"
+kinds = []
+pieces = []
+source = "proposal"

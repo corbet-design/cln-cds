@@ -1,0 +1,20 @@
+[
+  {
+    "type": "/problems/invalid",
+    "title": "Invalid input",
+    "status": 422,
+    "detail": "piece cdsg does not follow the shape: exemplars/plain: no note.md"
+  },
+  {
+    "type": "/problems/not-found",
+    "title": "Not found",
+    "status": 404,
+    "detail": "no generator takes the kind report.page"
+  },
+  {
+    "type": "/problems/conflict",
+    "title": "Conflict",
+    "status": 409,
+    "detail": "rule key `card.margin` is set twice (cdsg rules/layout.toml and cdsl rules/looks.toml); own pieces may not override each other"
+  }
+]

@@ -1,0 +1,96 @@
+{
+  "$defs": {
+    "Every": {
+      "description": "Every kind.",
+      "enum": [
+        "*"
+      ],
+      "type": "string"
+    },
+    "Kinds": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Every"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "The kinds a style is for: a list, or `\"*\"`. A listed kind also covers the\nkinds below it (`image` covers `image.photo`)."
+    },
+    "State": {
+      "oneOf": [
+        {
+          "enum": [
+            "agreed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "draft",
+          "description": "Draft wording, not yet approved.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One style.",
+  "properties": {
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "entries": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Entries named by category (`category = \"path + shared\"`).",
+      "type": "object"
+    },
+    "id": {
+      "description": "The name of the file, without `.toml`.",
+      "type": "string"
+    },
+    "include": {
+      "description": "Other styles whose `[entries]` this style inherits (later wins; own `[entries]` wins over all).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "intent": {
+      "description": "What the style is, in words.",
+      "type": "string"
+    },
+    "kinds": {
+      "$ref": "#/$defs/Kinds"
+    },
+    "pieces": {
+      "description": "Design pieces listed for this style (informational only; ignored by `cds door` and `cds check`).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "state": {
+      "$ref": "#/$defs/State"
+    }
+  },
+  "required": [
+    "contract",
+    "id",
+    "intent",
+    "kinds",
+    "pieces",
+    "state"
+  ],
+  "title": "Style",
+  "type": "object"
+}

@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "CheckWho": {
+      "enum": [
+        "code",
+        "model",
+        "person"
+      ],
+      "type": "string"
+    },
+    "ChoiceValue": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "about"
+      ],
+      "type": "object"
+    },
+    "FieldDef": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "check": {
+          "$ref": "#/$defs/CheckWho"
+        },
+        "group": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "identity": {
+          "type": "boolean"
+        },
+        "max": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "source": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "$ref": "#/$defs/FieldType"
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/ChoiceValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "group",
+        "about",
+        "type",
+        "check"
+      ],
+      "type": "object"
+    },
+    "FieldType": {
+      "enum": [
+        "number",
+        "range",
+        "choice",
+        "choices",
+        "text",
+        "list",
+        "colour",
+        "ref"
+      ],
+      "type": "string"
+    },
+    "FormShape": {
+      "enum": [
+        "fields",
+        "parts"
+      ],
+      "type": "string"
+    },
+    "Group": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "about"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "about": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A category's `form.toml`: what can be decided in this category.",
+  "properties": {
+    "about": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "field": {
+      "items": {
+        "$ref": "#/$defs/FieldDef"
+      },
+      "type": "array"
+    },
+    "group": {
+      "items": {
+        "$ref": "#/$defs/Group"
+      },
+      "type": "array"
+    },
+    "part_field": {
+      "items": {
+        "$ref": "#/$defs/FieldDef"
+      },
+      "type": "array"
+    },
+    "shape": {
+      "$ref": "#/$defs/FormShape"
+    },
+    "source": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "category",
+    "shape",
+    "about"
+  ],
+  "title": "Form",
+  "type": "object"
+}
