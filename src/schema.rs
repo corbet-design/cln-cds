@@ -1,8 +1,9 @@
 //! The JSON Schemas (2020-12), generated from the Rust types and committed
 //! under `schema/`.
 
+use crate::checks::Checklist;
 use crate::door::Bundle;
-use crate::layout::{EntryToml, ExampleToml, Form};
+use crate::layout::{EntryToml, ExampleToml, Form, Usual};
 use crate::loading::Loading;
 use crate::styles::Style;
 use crate::{Refusal, Result};
@@ -17,6 +18,7 @@ pub fn all() -> Vec<(&'static str, String)> {
     };
     vec![
         ("bundle.schema.json", text(schemars::schema_for!(Bundle))),
+        ("checks.schema.json", text(schemars::schema_for!(Checklist))),
         ("entry.schema.json", text(schemars::schema_for!(EntryToml))),
         (
             "example.schema.json",
@@ -25,6 +27,7 @@ pub fn all() -> Vec<(&'static str, String)> {
         ("form.schema.json", text(schemars::schema_for!(Form))),
         ("loading.schema.json", text(schemars::schema_for!(Loading))),
         ("style.schema.json", text(schemars::schema_for!(Style))),
+        ("usual.schema.json", text(schemars::schema_for!(Usual))),
     ]
 }
 

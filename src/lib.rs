@@ -7,27 +7,30 @@
 //! | [`loop_check`] | checks (`cdsq`) and reviews (`cdsr`) of the improvement loop |
 //! | [`styles`] | the style catalogue, `styles/<style>.toml` |
 //! | [`door`] | what a generator asks: which design applies to a request |
+//! | [`checks`] | what a finished work is checked against, with what was wanted |
 //! | [`layers`] | the stack: own design, the client's, a campaign, the document |
 //! | [`loading`] | the loading declaration of `cdsa` and its `LOADING.md` |
+//! | [`pull`] | the copy of the family on a machine |
 //! | [`schema`] | the JSON Schemas of the bundle, a style and the declaration |
 //!
-//! Refusals are RFC 9457 problem details ([`Refusal`]) with six codes ([`Code`]).
+//! Refusals are `cal`'s [`Refusal`] with its six codes.
 
 #![forbid(unsafe_code)]
 
+pub mod checks;
 pub mod door;
 mod git;
 pub mod layers;
 pub mod layout;
 pub mod loading;
 pub mod loop_check;
-pub mod refusal;
+pub mod pull;
 pub mod schema;
 pub mod shape;
 pub mod styles;
 mod tree;
 
-pub use refusal::{Code, Refusal, Result};
+pub use cal::convention::{Result, agent::Refusal};
 
 use std::path::{Path, PathBuf};
 

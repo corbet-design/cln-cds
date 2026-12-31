@@ -247,7 +247,19 @@ pub struct Report {
 
 /// Checks the folder `dir` as it is now against the shape and the catalogue.
 pub fn check(dir: &Path, catalogue: &Catalogue) -> Result<Report> {
+    // Reading comes first: a folder that is not there is "not found", whatever it lacks.
     let tree = tree::from_folder(dir)?;
+    // A repository that serves the others (cdsa, cdsn, cdsx, cdsy) is neither a category nor a
+    // piece. Listing the folders of a piece it lacks sent people looking for a fault that is none.
+    if !["rules", "context", "exemplars"]
+        .iter()
+        .any(|d| dir.join(d).exists())
+    {
+        return Err(Refusal::invalid(format!(
+            "{}: no category (no form.toml) and no piece (no rules/, context/ or exemplars/), so there is nothing to check here; cdsa is checked with `cds loading --cdsa <dir> --check`",
+            dir.display()
+        )));
+    }
     let (piece, mut faults) = parse(&tree);
     for style in piece.styles.keys() {
         if !catalogue.contains(style) {

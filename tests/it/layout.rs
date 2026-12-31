@@ -1,6 +1,6 @@
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::layout::{self, FormShape, has_form};
 use std::path::Path;
 
@@ -442,6 +442,66 @@ check = "code"
             err.reason
         );
     }
+}
+
+#[test]
+fn usual_values_fit_the_forms_they_speak_about() {
+    let pieces = scratch("layout-usual");
+    let in_pieces = |piece: &str| {
+        let dir = pieces.join(piece);
+        std::fs::rename(valid_voice(&format!("layout-usual-{piece}")), &dir).unwrap();
+        dir
+    };
+    let voice = in_pieces("cdsv");
+    write(
+        &voice,
+        "usual.toml",
+        "contract = 1\n\n[voice]\npace = 140\n\n[dark.voice]\npace = 120\n",
+    );
+    let read = layout::read_folder(&voice).unwrap().usual;
+    assert_eq!(read.values["voice"]["pace"], 140);
+    assert_eq!(read.dark["voice"]["pace"], 120);
+
+    write(
+        &voice,
+        "usual.toml",
+        "[voice]\npace = 900\nloud = 1\nsignature = \"x\"\n\n[dark]\nvoice = 3\n",
+    );
+    let out = cds(args!["check", voice.to_str().unwrap()]);
+    let reason = refusal(&out).reason;
+    for expected in [
+        "usual.toml: contract",
+        "usual.toml: voice: pace",
+        "usual.toml: voice: loud: not in form.toml",
+        "usual.toml: voice: signature: only an entry has it",
+        "usual.toml: dark: voice",
+    ] {
+        assert!(reason.contains(expected), "{expected:?} not in {reason:?}");
+    }
+
+    // What it says about another category needs that category's form.
+    let other = in_pieces("cdsz");
+    let form = std::fs::read_to_string(other.join("form.toml")).unwrap();
+    write(
+        &other,
+        "form.toml",
+        form.replace("category = \"voice\"", "category = \"sound\""),
+    );
+    write(
+        &voice,
+        "usual.toml",
+        "contract = 1\n\n[sound]\npace = 900\n",
+    );
+    let voice_dir = voice.to_str().unwrap();
+    assert!(cds(args!["check", voice_dir]).status.success());
+    let out = cds(args![
+        "check",
+        voice_dir,
+        "--pieces",
+        pieces.to_str().unwrap()
+    ]);
+    let reason = refusal(&out).reason;
+    assert!(reason.contains("usual.toml: sound: pace"), "{reason}");
 }
 
 #[test]

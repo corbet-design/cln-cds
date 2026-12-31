@@ -1,13 +1,13 @@
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::loading::{Loading, check, write as render};
 
 #[test]
 fn the_committed_loading_md_matches_and_a_changed_declaration_does_not() {
     let cdsa = scratch("loading-check");
     write(&cdsa, "loading.toml", declaration());
-    assert_eq!(check(&cdsa).unwrap_err().code, Code::NotFound);
+    assert_eq!(check(&cdsa, None).unwrap_err().code, Code::NotFound);
     render(&cdsa).unwrap();
     commit(&cdsa);
     let run = || {
@@ -18,7 +18,7 @@ fn the_committed_loading_md_matches_and_a_changed_declaration_does_not() {
             "--check"
         ])
     };
-    check(&cdsa).unwrap();
+    check(&cdsa, None).unwrap();
     assert_eq!(run().status.code(), Some(0));
 
     write(
@@ -26,7 +26,7 @@ fn the_committed_loading_md_matches_and_a_changed_declaration_does_not() {
         "loading.toml",
         declaration().replace("\"cdsl\", ", ""),
     );
-    assert_eq!(check(&cdsa).unwrap_err().code, Code::Conflict);
+    assert_eq!(check(&cdsa, None).unwrap_err().code, Code::Conflict);
     assert_eq!(refusal(&run()).code, Code::Conflict);
 
     let out = cds(args!["loading", "--cdsa", cdsa.to_str().unwrap()]);

@@ -1,0 +1,523 @@
+{
+  "$defs": {
+    "Check": {
+      "additionalProperties": false,
+      "description": "One check of one field, or of the whole work.",
+      "properties": {
+        "ask": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": "string"
+        },
+        "entry": {
+          "description": "The path that was named; absent where only a client or a campaign decided something.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "examples": {
+          "description": "Where an example shows the field it wins over a value: then these are what was wanted.",
+          "items": {
+            "$ref": "#/$defs/ShowExample"
+          },
+          "type": "array"
+        },
+        "field": {
+          "description": "A field of the form, or `whole`.",
+          "type": "string"
+        },
+        "how": {
+          "type": "string"
+        },
+        "id": {
+          "description": "The id generators know it by.",
+          "pattern": "^cdsq\\.",
+          "type": "string"
+        },
+        "kept": {
+          "type": "string"
+        },
+        "measure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parts": {
+          "description": "For a field of the parts of an outline, a story and the like, instead of `value` and\n`examples`: what each part wants, in their order.",
+          "items": {
+            "$ref": "#/$defs/PartWanted"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool": {
+          "description": "Where the check can be run today; absent: nowhere yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": true,
+        "who": {
+          "$ref": "#/$defs/CheckWho"
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "field",
+        "who",
+        "how",
+        "kept"
+      ],
+      "type": "object"
+    },
+    "CheckWho": {
+      "enum": [
+        "code",
+        "model",
+        "person"
+      ],
+      "type": "string"
+    },
+    "Chosen": {
+      "additionalProperties": false,
+      "description": "The asked style.",
+      "properties": {
+        "commit": {
+          "description": "Of the catalogue's checkout.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "commit",
+        "intent"
+      ],
+      "type": "object"
+    },
+    "Described": {
+      "additionalProperties": false,
+      "description": "Where the description of one category was read.",
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Of the resolved entry, as the door gives it.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "piece": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "piece",
+        "commit",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "Descriptor": {
+      "additionalProperties": false,
+      "description": "The core of the OCI content descriptor: a reference to a file by content.",
+      "properties": {
+        "digest": {
+          "description": "`sha256:<64 hex>` of the file's bytes.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "size": {
+          "description": "In bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mediaType",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "Exemplar": {
+      "additionalProperties": false,
+      "description": "A finished example that shows the design.",
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/File"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The name of its folder.",
+          "type": "string"
+        },
+        "note": {
+          "description": "Why it is good.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "files",
+        "note"
+      ],
+      "type": "object"
+    },
+    "File": {
+      "additionalProperties": false,
+      "description": "One file of an exemplar.",
+      "properties": {
+        "descriptor": {
+          "$ref": "#/$defs/Descriptor"
+        },
+        "path": {
+          "description": "Relative to the piece.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "descriptor"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "What a layer is, bottom first.",
+      "oneOf": [
+        {
+          "enum": [
+            "campaign"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "own",
+          "description": "One of the own design pieces. Among them no key may be set twice.",
+          "type": "string"
+        },
+        {
+          "const": "client",
+          "description": "The client's design repository.",
+          "type": "string"
+        },
+        {
+          "const": "document",
+          "description": "The document's own overrides.",
+          "type": "string"
+        }
+      ]
+    },
+    "Layer": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "commit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "commit"
+          ]
+        },
+        {
+          "properties": {
+            "digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "digest"
+          ]
+        }
+      ],
+      "description": "One source of the stack and the version of it that was read.",
+      "properties": {
+        "commit": {
+          "description": "For a git checkout.",
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "context": {
+          "description": "Words of a client or campaign layer. Those of the own pieces are in the\nbundle's `pieces`.",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "type": "array"
+        },
+        "digest": {
+          "description": "For a file.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exemplars": {
+          "description": "Exemplars of a client or campaign layer.",
+          "items": {
+            "$ref": "#/$defs/Exemplar"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "name": {
+          "description": "Of a client or campaign layer: the last component of the path it was\nasked by, as given (a link is not followed, a file keeps its\nextension), so a caller can tell whose layer it holds.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "For a client or campaign folder: where it is in its repository, empty\nat the top. With `commit` it is enough to read the layer again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "The piece; for a folder its repository, `<org>/<repo>` when the\ncheckout's `origin` is on a known forge host (more in `CDS_FORGE_HOSTS`)\nand the checkout's folder name otherwise; for a file its name. Never\nan address or a local path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source"
+      ],
+      "type": "object"
+    },
+    "PartWanted": {
+      "additionalProperties": false,
+      "properties": {
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/ShowExample"
+          },
+          "type": "array"
+        },
+        "part": {
+          "type": "string"
+        },
+        "value": true
+      },
+      "required": [
+        "part"
+      ],
+      "type": "object"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "description": "The commit of a checkout the answer was read from.",
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{40,64}$",
+          "type": "string"
+        },
+        "piece": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "piece",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Which commits the answer was read from.",
+      "properties": {
+        "cdsq": {
+          "$ref": "#/$defs/Pin",
+          "description": "The checks themselves."
+        },
+        "entries": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Described"
+          },
+          "description": "The description that was checked against, by category.",
+          "type": "object"
+        },
+        "layers": {
+          "description": "The door's layers, without their words and exemplars: those are for making a work.",
+          "items": {
+            "$ref": "#/$defs/Layer"
+          },
+          "type": "array"
+        },
+        "loading": {
+          "$ref": "#/$defs/Pin",
+          "description": "As in the door's answer."
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Chosen"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "As in the door's answer."
+        }
+      },
+      "required": [
+        "loading",
+        "layers",
+        "entries",
+        "cdsq"
+      ],
+      "type": "object"
+    },
+    "ShowExample": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/File"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "like": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        },
+        "shows": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "id",
+        "shows",
+        "like",
+        "note",
+        "files"
+      ],
+      "type": "object"
+    },
+    "Text": {
+      "additionalProperties": false,
+      "description": "A text of `context/`.",
+      "properties": {
+        "path": {
+          "description": "Relative to the piece.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Unchecked": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "field"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The answer of `cds checks`.",
+  "properties": {
+    "checks": {
+      "description": "By category as the door orders them, then as the check file does.",
+      "items": {
+        "$ref": "#/$defs/Check"
+      },
+      "type": "array"
+    },
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "unchecked": {
+      "description": "Fields that are set and that `cdsq` has no check for: nobody can say whether they were kept.",
+      "items": {
+        "$ref": "#/$defs/Unchecked"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract",
+    "kind",
+    "provenance",
+    "checks",
+    "unchecked"
+  ],
+  "title": "Checklist",
+  "type": "object"
+}

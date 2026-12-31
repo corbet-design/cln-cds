@@ -1,6 +1,6 @@
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::shape::check;
 use cds::styles::Catalogue;
 use std::collections::BTreeSet;
@@ -231,4 +231,14 @@ fn every_style_of_the_repository_is_built_in() {
     let read = Catalogue::read(&folder).unwrap();
     let built = Catalogue::built_in().unwrap();
     assert!(read.styles().eq(built.styles()));
+}
+
+#[test]
+fn the_program_says_its_version() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cds"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(said, format!("cds {}\n", env!("CARGO_PKG_VERSION")));
 }

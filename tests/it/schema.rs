@@ -1,4 +1,5 @@
 use crate::fixtures::{commit, world, write};
+use cds::checks::Checklist;
 use cds::door::{Bundle, Query, ask, ask_with_entries};
 use cds::layers::Above;
 use cds::layout::{EntryToml, ExampleToml, Form};
@@ -57,11 +58,30 @@ fn every_example_validates() {
     wrong["layers"][0]["commit"] = Value::Null;
     assert!(!bundles.is_valid(&wrong));
 
+    let checks = validator("checks.schema.json");
+    let list: Value = serde_json::from_str(&read("checks.json")).unwrap();
+    valid(&checks, &list);
+    serde_json::from_value::<Checklist>(list.clone()).unwrap();
+    let mut wrong = list;
+    wrong["checks"][0]["id"] = "web.content-width".into();
+    assert!(!checks.is_valid(&wrong));
+
     let loading = read("loading.toml");
     valid(&validator("loading.schema.json"), &from_toml(&loading));
     Loading::parse(&loading).unwrap();
 
     let styles = validator("style.schema.json");
+    for entry in std::fs::read_dir(root().join("styles")).unwrap() {
+        let path = entry.unwrap().path();
+        // The folder's README stands beside the styles.
+        if path.extension().is_none_or(|e| e != "toml") {
+            continue;
+        }
+        let id = path.file_stem().unwrap().to_str().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        valid(&styles, &from_toml(&text));
+        Style::parse(id, &text).unwrap();
+    }
     let every = read("style.toml");
     valid(&styles, &from_toml(&every));
     Style::parse("sample-note", &every).unwrap();

@@ -7,12 +7,13 @@ JSON is camelCase. Every shape carries `"contract": 1`. Schemas are JSON Schema 
 | Shape | Schema | Example |
 |---|---|---|
 | the bundle the door answers | `schema/bundle.schema.json` | `conventions/examples/bundle.json` |
+| what a work is checked against (`cds checks --json`) | `schema/checks.schema.json` | `conventions/examples/checks.json` |
 | a category's form (TOML) | `schema/form.schema.json` | `docs/LAYOUT.md` |
 | an entry or sublevel (TOML) | `schema/entry.schema.json` | `docs/LAYOUT.md` |
 | an entry's example (TOML) | `schema/example.schema.json` | `docs/LAYOUT.md` |
 | a style of the catalogue (TOML) | `schema/style.schema.json` | `styles/*.toml`, `conventions/examples/style.toml` |
 | the loading declaration (TOML) | `schema/loading.schema.json` | `conventions/examples/loading.toml`, rendered as `LOADING.md` beside it |
-| refusals | RFC 9457 problem details | `conventions/examples/refusals.json` |
+| refusals | `cal`'s | `conventions/examples/refusals.json` |
 
 ## The bundle
 
@@ -21,7 +22,7 @@ JSON is camelCase. Every shape carries `"contract": 1`. Schemas are JSON Schema 
 | `contract` | 1 |
 | `query` | `kind`, and `style` and `preset` when asked |
 | `loading` | `piece` (`cdsa`) and `commit` of the declaration that chose the pieces |
-| `layers` | the stack, bottom first: `kind` (`own`, `client`, `campaign`, `document`), `source` (the piece; for a folder `<org>/<repo>` when the checkout's `origin` is on a forge host listed in `CDS_FORGE_HOSTS` (comma-separated hostnames; when unset, folders use the checkout's folder name), else the checkout's folder name; for a file its name; never an address, a user or a local path. The address is the configured one, whatever `url.*.insteadOf` makes of it. Without a forge `origin` the name is the clone's, so two clones of one commit can give bundles that differ in it), `commit` or `digest`; a client or campaign layer also `name`, the last component of the path it was asked by, as given (a link is not followed, a file keeps its extension); a client or campaign folder also `path` in its repository (empty at the top), `context` and `exemplars` |
+| `layers` | the stack, bottom first: `kind` (`own`, `client`, `campaign`, `document`), `source` (the piece; for a folder `<org>/<repo>` when the checkout's `origin` is on the family's forge (`git.corbet.ch`, `forge.corbet.ch`) or on a host listed in `CDS_FORGE_HOSTS` (comma-separated hostnames), else the checkout's folder name; for a file its name; never an address, a user or a local path. The address is the configured one, whatever `url.*.insteadOf` makes of it. Without a forge `origin` the name is the clone's, so two clones of one commit can give bundles that differ in it), `commit` or `digest`; a client or campaign layer also `name`, the last component of the path it was asked by, as given (a link is not followed, a file keeps its extension); a client or campaign folder also `path` in its repository (empty at the top), `context` and `exemplars` |
 | `pieces` | `cdsb` first, then the row's pieces in its order; each with `piece`, `commit`, `rules`, `context` (`path`, `text`), `exemplars` (`id`, `files` (`path`, `descriptor`), `note`) |
 | `style` | `id`, `commit` (of the `cds` checkout), `intent`; only when a style is asked |
 | `rules` | the rules of all layers merged |
@@ -53,12 +54,14 @@ A style's `pieces` is information only: neither the door nor `cds check` reads i
 
 Repositories with `form.toml` follow `docs/LAYOUT.md` (`entries/`, `shared/`, `examples/`). Repositories without `form.toml` (`cdsw`, client folders, campaign folders) keep `rules/`, `context/`, `exemplars/`, and `styles/<style>/`.
 
+A client or campaign folder may also hold `entries/<category>/entry.toml` (with `words.md` if words are needed): what this client decides in that category. It is one more level and lies on top of whatever entry was chosen, also when another category refers to it, so a client's colours in `entries/brand/` reach the look. In a category nobody chose an entry for, it is the whole description. One level, no sublevels; examples go into `exemplars/`. In the answer the fields name `client/<folder>` or `campaign/<folder>` as their level, and `layers` names the commit. `cds check <folder> --pieces <dir>` checks it. `rules/` reaches only generators that read the merged `rules`; those that read entries need `entries/`.
+
 ## Rules of the door
 
 | Matter | As built |
 |---|---|
 | kinds | dot-separated lowercase names. A row of the declaration or a style that names `image` also covers `image.photo`; the longest match wins |
-| rule keys | every key that is not itself a table. A key set twice, or once as a value and once as a table, is refused even with equal values: by two of own pieces (`conflict`), by two files of one folder (`invalid`, a break of the shape) |
+| rule keys | every key that is not itself a table. A key set twice, or once as a value and once as a table, is refused even with equal values: by two own pieces (`conflict`), by two files of one folder (`invalid`, a break of the shape) |
 | a style part and its own folder | a style part may not set again a key that its folder's `rules/` sets: in own pieces and in a client or campaign folder alike, refused with `conflict` by the door and by `cds check` (`invalid` when the folder also breaks the shape) |
 | dates and times in rules | become their text |
 | Git LFS | an exemplar file that is a pointer is described by the pointer's digest and size. A rules or context file that is a pointer is refused |
@@ -84,4 +87,5 @@ Repositories with `form.toml` follow `docs/LAYOUT.md` (`entries/`, `shared/`, `e
 | piece content source | read from the recorded `HEAD` commit | the recorded commit is then exactly what was used |
 | built-in vs external style catalogue | `cds door` reads from `<pieces>/cds`; `cds check` uses the built-in catalogue or `--styles` | a released program can check a design piece that has no checkout of `cds` |
 | loading table shape | one row per generator letter with a list of kinds | each thing is stated once |
+| `cal`'s ids, events and grants | not used | the door is a read and makes nothing |
 | folder shape requirements | requires `README.md`, non-empty `note.md`, at least one sample file per exemplar, and all three folders in a style part | enforces complete piece layouts |

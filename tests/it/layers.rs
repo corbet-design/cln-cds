@@ -2,7 +2,7 @@
 
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::door::{Bundle, Query, ask};
 use cds::layers::{Above, Kind, Origin};
 use serde_json::json;

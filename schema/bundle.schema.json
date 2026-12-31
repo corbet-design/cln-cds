@@ -236,7 +236,7 @@
           ]
         },
         "source": {
-          "description": "The piece; for a folder its repository, `<org>/<repo>` when the\ncheckout's `origin` is on a forge host listed in `CDS_FORGE_HOSTS`\nand the checkout's folder name otherwise; for a file its name. Never\nan address or a local path.",
+          "description": "The piece; for a folder its repository, `<org>/<repo>` when the\ncheckout's `origin` is on a known forge host (more in `CDS_FORGE_HOSTS`)\nand the checkout's folder name otherwise; for a file its name. Never\nan address or a local path.",
           "type": "string"
         }
       },
@@ -637,6 +637,22 @@
           "type": "null"
         }
       ]
+    },
+    "usual": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "What counts for a field that nothing above sets, by category and field.",
+      "type": "object"
+    },
+    "usualDark": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "What of it differs on a dark ground.",
+      "type": "object"
     }
   },
   "required": [

@@ -2,11 +2,13 @@
 //! below `target/`.
 
 mod chain;
+mod checks;
 mod door;
 mod fixtures;
 mod layers;
 mod layout;
 mod loading;
 mod loop_check;
+mod pull;
 mod schema;
 mod shape;

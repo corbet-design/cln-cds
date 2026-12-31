@@ -1,6 +1,6 @@
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::loop_check::{ChecksReport, TrialsReport};
 use std::path::Path;
 
@@ -1029,4 +1029,112 @@ about = "Good."
     let err = refusal(&out);
     assert_eq!(err.code, Code::Invalid);
     assert!(err.reason.contains("claude-sonnet-4"), "{}", err.reason);
+}
+
+/// The person's exact words and the blind offer (`cdsr/guide.md`) belong into a review. Until
+/// 29 December the check refused them, and with them `cdsr`'s own template.
+#[test]
+fn cds_check_takes_the_persons_words_and_the_blind_offer() {
+    let pieces = voice_pieces("loop-offer-pieces");
+    let cdsr = scratch("loop-words");
+    write(&cdsr, "README.md", "# cdsr\n");
+    let template = r#"
+contract = 1
+category = ""
+entry = ""
+trial = ""
+commit = ""
+chosen = ""
+decision = ""
+by = ""
+said = ""
+about = ""
+[[offer]]
+label = ""
+media = ""
+line = ""
+[[remark]]
+candidate = ""
+said = ""
+field = ""
+note = ""
+"#;
+    let review = |chosen: &str, second: &str, said: &str| {
+        format!(
+            r#"
+contract = 1
+category = "voice"
+entry = "new-voice"
+trial = "voice/new-voice"
+commit = "2222222222222222222222222222222222222222"
+chosen = "{chosen}"
+decision = "{}"
+by = "person"
+said = {said}
+about = "Slower."
+[[offer]]
+label = "a"
+media = "a.wav"
+line = "Calm."
+[[offer]]
+label = "{second}"
+line = "Dry."
+[[remark]]
+candidate = "a"
+said = "a sounds hurried"
+field = "pace"
+note = "Hurried."
+"#,
+            if chosen.is_empty() {
+                "again"
+            } else {
+                "graduate"
+            }
+        )
+    };
+    let check = |template: &str, review: &str| {
+        write(&cdsr, "template.toml", template);
+        write(&cdsr, "reviews/voice/new-voice/2026-12-29-one.toml", review);
+        cds(args![
+            "check",
+            cdsr.to_str().unwrap(),
+            "--pieces",
+            pieces.to_str().unwrap(),
+        ])
+    };
+    // Entries in production without a review are a fault of their own here; only ours count.
+    let ours = |out: &std::process::Output| {
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        ["offer", "said", "chosen", "template.toml"]
+            .iter()
+            .any(|word| text.contains(word))
+            .then_some(text)
+    };
+    let good = review("", "b", "\"b is dry, a sounds hurried\"");
+    assert_eq!(ours(&check(template, &good)), None);
+
+    for (template, review, why) in [
+        (template, review("", "a", "\"x\""), "offered twice"),
+        (template, review("c", "b", "\"x\""), "not among the offered"),
+        (template, review("", "b", "3"), "said: must be a string"),
+        (
+            template,
+            review("", "all", "\"x\""),
+            "single lowercase letter",
+        ),
+        (
+            template,
+            good.replace("trial = \"voice/new-voice\"", "trial = \"\""),
+            "offers nothing",
+        ),
+        (
+            &template.replace("[[offer]]\nlabel = \"\"\nmedia = \"\"\nline = \"\"\n", ""),
+            good.clone(),
+            "must contain one [[offer]] table",
+        ),
+    ] {
+        let said = ours(&check(template, &review)).unwrap_or_default();
+        assert!(said.contains(why), "{why}: {said}");
+    }
 }

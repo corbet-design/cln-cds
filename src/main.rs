@@ -5,7 +5,9 @@
 
 use cds::layers::Above;
 use cds::styles::Catalogue;
-use cds::{Refusal, Result, door, layout, loading, loop_check, schema, shape};
+use cds::{
+    Refusal, Result, checks, door, layers, layout, loading, loop_check, pull, schema, shape,
+};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -13,12 +15,16 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage:
   cds check [<dir>] [--styles <dir>] [--pieces <dir>]
-  cds show <category> <entry> --pieces <dir> [--json]
-  cds list [<category>] --pieces <dir> [--trials] [--json]
+  cds pull [--pieces <dir>] [--from <address>]
+  cds pieces
+  cds show <category> <entry> [--pieces <dir>] [--json]
+  cds list [<category>] [--pieces <dir>] [--trials] [--json]
   cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]...
-           --pieces <dir> [--client <dir>] [--campaign <dir or file>] [--document <file>]
-  cds loading --cdsa <dir> [--check]
-  cds schema <dir> [--check]";
+           [--pieces <dir>] [--client <dir>] [--campaign <dir or file>] [--document <file>]
+  cds checks --kind <kind> [the options of cds door] [--json]
+  cds loading --cdsa <dir> [--check [--pieces <dir>]]
+  cds schema <dir> [--check]
+  cds --version";
 
 fn main() -> ExitCode {
     match run(std::env::args_os().skip(1).collect()) {
@@ -93,6 +99,12 @@ impl Args {
             .ok_or_else(|| usage(&format!("{name} is missing")))
     }
 
+    /// The folder of the family: the one named, else this machine's copy.
+    fn pieces(&mut self) -> Result<PathBuf> {
+        self.take("--pieces")
+            .map_or_else(pull::copy, |dir| Ok(PathBuf::from(dir)))
+    }
+
     fn has_flag(&self, name: &str) -> bool {
         self.flags.iter().any(|f| f == name)
     }
@@ -108,6 +120,59 @@ impl Args {
             return Err(usage("wrong arguments"));
         }
         Ok(())
+    }
+}
+
+/// The options that say which design is meant. `door` and `checks` take the same and read them
+/// the same way, so that a work is checked against the design it was made from.
+const DESIGN_OPTIONS: [&str; 7] = [
+    "--kind",
+    "--style",
+    "--preset",
+    "--pieces",
+    "--client",
+    "--campaign",
+    "--document",
+];
+
+struct Request {
+    query: door::Query,
+    entries: BTreeMap<String, String>,
+    pieces: PathBuf,
+    above: Above,
+}
+
+impl Request {
+    fn parse(args: &mut Args) -> Result<Request> {
+        let query = door::Query {
+            kind: args.need("--kind")?,
+            style: args.take("--style"),
+            preset: args.take("--preset"),
+        };
+        let mut entries = BTreeMap::new();
+        for spec in args.take_all("--entry") {
+            let (cat, expr) = spec
+                .split_once('=')
+                .ok_or_else(|| usage("--entry must be <category>=<path>"))?;
+            if entries
+                .insert(cat.trim().to_owned(), expr.trim().to_owned())
+                .is_some()
+            {
+                return Err(usage(&format!("--entry {cat} twice")));
+            }
+        }
+        let pieces = args.pieces()?;
+        let above = Above {
+            client: args.take("--client").map(PathBuf::from),
+            campaign: args.take("--campaign").map(PathBuf::from),
+            document: args.take("--document").map(PathBuf::from),
+        };
+        Ok(Request {
+            query,
+            entries,
+            pieces,
+            above,
+        })
     }
 }
 
@@ -132,6 +197,7 @@ fn run(words: Vec<std::ffi::OsString>) -> Result<String> {
         .into_iter();
     let command = words.next().unwrap_or_default();
     match command.as_str() {
+        "--version" => Ok(format!("cds {}\n", env!("CARGO_PKG_VERSION"))),
         "check" => {
             let mut args = Args::parse(words, &["--styles", "--pieces"], &[])?;
             let styles = args.take("--styles");
@@ -160,13 +226,33 @@ fn run(words: Vec<std::ffi::OsString>) -> Result<String> {
                         Some(dir) => Catalogue::read(&PathBuf::from(dir))?,
                         None => Catalogue::built_in()?,
                     };
-                    json(&shape::check(&target, &catalogue)?)
+                    let report = shape::check(&target, &catalogue)?;
+                    layers::check_entries(&target, pieces.as_deref())?;
+                    json(&report)
                 }
             }
         }
+        "pull" => {
+            let mut args = Args::parse(words, &["--pieces", "--from"], &[])?;
+            let pieces = match args.take("--pieces") {
+                Some(dir) => PathBuf::from(dir),
+                None => pull::folder()?,
+            };
+            let from = args.take("--from");
+            args.done(0, &[])?;
+            json(&pull::pull(
+                &pieces,
+                from.as_deref().unwrap_or(pull::FORGE),
+            )?)
+        }
+        // For a program that starts this one and opens the files an answer names (`cgs`).
+        "pieces" => {
+            Args::parse(words, &[], &[])?.done(0, &[])?;
+            Ok(format!("{}\n", pull::copy()?.display()))
+        }
         "show" => {
             let mut args = Args::parse(words, &["--pieces"], &[])?;
-            let pieces = PathBuf::from(args.need("--pieces")?);
+            let pieces = args.pieces()?;
             args.done(2, &["--json"])?;
             let report = layout::show(&pieces, &args.rest[0], &args.rest[1])?;
             if args.has_flag("--json") {
@@ -177,7 +263,7 @@ fn run(words: Vec<std::ffi::OsString>) -> Result<String> {
         }
         "list" => {
             let mut args = Args::parse(words, &["--pieces"], &[])?;
-            let pieces = PathBuf::from(args.need("--pieces")?);
+            let pieces = args.pieces()?;
             if args.rest.len() > 1 {
                 return Err(usage("wrong arguments"));
             }
@@ -197,53 +283,36 @@ fn run(words: Vec<std::ffi::OsString>) -> Result<String> {
             }
         }
         "door" => {
-            let mut args = Args::parse(
-                words,
-                &[
-                    "--kind",
-                    "--style",
-                    "--preset",
-                    "--pieces",
-                    "--client",
-                    "--campaign",
-                    "--document",
-                ],
-                &["--entry"],
-            )?;
-            let query = door::Query {
-                kind: args.need("--kind")?,
-                style: args.take("--style"),
-                preset: args.take("--preset"),
-            };
-            let mut entries = BTreeMap::new();
-            for spec in args.take_all("--entry") {
-                let (cat, expr) = spec
-                    .split_once('=')
-                    .ok_or_else(|| usage("--entry must be <category>=<path>"))?;
-                if entries
-                    .insert(cat.trim().to_owned(), expr.trim().to_owned())
-                    .is_some()
-                {
-                    return Err(usage(&format!("--entry {cat} twice")));
-                }
-            }
-            let pieces = PathBuf::from(args.need("--pieces")?);
-            let above = Above {
-                client: args.take("--client").map(PathBuf::from),
-                campaign: args.take("--campaign").map(PathBuf::from),
-                document: args.take("--document").map(PathBuf::from),
-            };
+            let mut args = Args::parse(words, &DESIGN_OPTIONS, &["--entry"])?;
+            let asked = Request::parse(&mut args)?;
             args.done(0, &[])?;
-            json(&door::ask_with_entries(&pieces, query, &above, &entries)?)
+            json(&door::ask_with_entries(
+                &asked.pieces,
+                asked.query,
+                &asked.above,
+                &asked.entries,
+            )?)
+        }
+        "checks" => {
+            let mut args = Args::parse(words, &DESIGN_OPTIONS, &["--entry"])?;
+            let asked = Request::parse(&mut args)?;
+            args.done(0, &["--json"])?;
+            let list = checks::ask(&asked.pieces, asked.query, &asked.above, &asked.entries)?;
+            if args.has_flag("--json") {
+                json(&list)
+            } else {
+                Ok(checks::render(&list))
+            }
         }
         "loading" => {
-            let mut args = Args::parse(words, &["--cdsa"], &[])?;
+            let mut args = Args::parse(words, &["--cdsa", "--pieces"], &[])?;
             let cdsa = PathBuf::from(args.need("--cdsa")?);
+            let pieces = args.take("--pieces").map(PathBuf::from);
             args.done(0, &["--check"])?;
             if args.flags.is_empty() {
                 loading::write(&cdsa)?;
             } else {
-                loading::check(&cdsa)?;
+                loading::check(&cdsa, pieces.as_deref())?;
             }
             Ok(String::new())
         }

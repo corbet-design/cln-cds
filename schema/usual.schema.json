@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": {
+    "additionalProperties": true,
+    "type": "object"
+  },
+  "description": "A category's `usual.toml`: what counts when no entry, no style and no word sets a field.\n\nOne table per category. The category's own table holds its own fields; any other one says what\na work of this category wants of that category instead of its own usual value: a slide is read\nfrom afar, so `[look]` in `cdsd` sets a larger type than `cdsl` does.",
+  "properties": {
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "dark": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "The same tables again, only with what differs on a dark ground.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "contract"
+  ],
+  "title": "Usual",
+  "type": "object"
+}

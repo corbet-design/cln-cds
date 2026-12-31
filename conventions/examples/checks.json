@@ -1,0 +1,45 @@
+{
+  "contract": 1,
+  "kind": "web.page",
+  "provenance": {
+    "loading": { "piece": "cdsa", "commit": "1111111111111111111111111111111111111111" },
+    "layers": [
+      { "kind": "own", "source": "cdsw", "commit": "2222222222222222222222222222222222222222" }
+    ],
+    "entries": {
+      "web": {
+        "piece": "cdsw",
+        "commit": "2222222222222222222222222222222222222222",
+        "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "cdsq": { "piece": "cdsq", "commit": "3333333333333333333333333333333333333333" }
+  },
+  "checks": [
+    {
+      "id": "cdsq.web.content-width",
+      "category": "web",
+      "entry": "house",
+      "field": "content-width",
+      "value": 1100,
+      "unit": "px",
+      "who": "code",
+      "how": "Measure the width of the main page container in a wider window.",
+      "measure": "layout.content_width",
+      "kept": "Within 2 px of the wanted width.",
+      "reason": "dimensions"
+    },
+    {
+      "id": "cdsq.web.whole.web.landmarks",
+      "category": "web",
+      "entry": "house",
+      "field": "whole",
+      "who": "code",
+      "how": "Run the landmark and heading rules on the rendered page.",
+      "measure": "web.landmarks",
+      "tool": "axe-core",
+      "kept": "One main, at least one h1, no skipped heading level."
+    }
+  ],
+  "unchecked": [{ "category": "web", "field": "share-card" }]
+}

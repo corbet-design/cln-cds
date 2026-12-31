@@ -67,13 +67,14 @@ cdse/trials/voice/ada/
 1. Resting trials of the category are searched first; the right one may be there already.
 2. One or several models write a candidate each. Which model describes a category best is only found out by measuring.
 3. Before a person sees a candidate it is checked as a description (`cdsq/checks/description.toml`).
+4. A candidate has a name before it is agreed: `trial:<name>/<letter>`, with sublevels and shared parts like any entry. `cds show voice trial:ada/b` reads it, and a generator takes it in the place of an entry, so a first work can be made for the review. The answer names `cdse` and its commit and is always a draft. Entries and styles cannot name an experiment.
 
 ```toml
 # made.toml: not shown to the person before the choice
 contract = 1
 [[candidate]]
 id = "a"
-request = "<request id>"          # empty when the work did not go through a model runner
+request = "<request id of cai>"   # cai knows the model; empty when the work did not go through cai
 by = ""                           # then: exact model id, program and version, session, date, hash of the prompt
 from = [{ entry = "voice/ada", takes = "the calm" }]   # entries or older trials it grew out of; empty for something new
 ```
@@ -93,10 +94,17 @@ commit = "<commit of cdse that was looked at>"
 chosen = "b"                      # empty: none
 decision = "graduate"             # graduate, again or rest
 by = "person"
+said = "b is warm without being sweet; a sounds hurried."   # the person's exact words, may be absent
 about = "Warm without being sweet."
+
+[[offer]]                         # what was put before the person, one for each candidate; may be absent
+label = "a"
+media = "a.wav"                   # empty: only text
+line = "Calm, a little fast."
 
 [[remark]]
 candidate = "a"
+said = "a sounds hurried"         # may be absent
 field = "pace"                    # a field of the form, or "whole"
 note = "Hurried."
 ```
@@ -118,9 +126,9 @@ field = "pace"              # a field of the form, or "whole"
 who = "code"                # as the form says: code, model or person
 how = "Count the spoken words and divide by the time of speech without pauses."
 measure = "speech.pace"     # what a program must be able to measure; only with who = "code"
-tool = ""                   # where a measurement tool exists; empty: none yet
+tool = ""                   # where that exists today, for example "cgsq measure"; empty: nowhere yet
 kept = "Close enough that a listener would not call it faster or slower than described."
-reason = "pace"             # reason code for this failure; empty if none
+reason = "pace"             # the word cgs uses for this failure (crates/cgs/src/reason.rs); empty: it has none
 
 [[check]]
 field = "breath"
@@ -131,7 +139,7 @@ kept = "The answer fits the value."
 reason = "voice"
 ```
 
-A check never contains a value of an entry. An empty `tool` or `reason` marks what still needs to be built. Whether a file is technically sound (format, size, clipping) is the generator's and technical quality tooling's business, not design's.
+A check never contains a value of an entry. An empty `tool` or `reason` is the list of what media still has to build. Whether a file is technically sound (format, size, clipping) is the generator's and `cgsq`'s business, not design's.
 
 How a work did is said by two voices, never added up: the person, and what comes back from outside (outlets, comparisons of two versions). The checks help to find the place of a fault. By which sign outside success is seen for a work (a sale, a reply, a film watched to the end) belongs to its order. The single signals stay where they arise. `cdsq/findings/<category>/<entry path>/<date>-<name>.toml` holds what was concluded from them:
 
@@ -149,6 +157,28 @@ why = "Another model hurries in the same places."
 leads_to = "voice/ada-2"    # the trial or change that follows; empty: still open
 ```
 
+### The checks of one work
+
+The check files hold no values and the entries hold no checks. `cds checks` hands over both together, for one work. Whoever builds something by a description, a web page for example, goes: design, build, `cds checks`, check, deploy.
+
+```sh
+cds checks --kind web.page --entry web=<entry> --pieces pieces
+cds checks --kind web.page --entry web=<entry> --pieces pieces --json
+```
+
+It takes the options of `cds door` and resolves the design in the same way, so give it what the work was made with. Without `--json` it prints a table for a person; with it, the answer of `schema/checks.schema.json` for a program, which also names the commits that were read. It runs no check itself: `tool` names what can run one today, and where none is named a program, a model or a person (`who`) still has to follow `how`.
+
+| Matter | Rule |
+|---|---|
+| What is checked | only what the description sets, after sublevels, shared parts, `clear` and references. A usual value is nobody's order and is never checked |
+| An entry referred to | a page that names a look is checked against that look, too. Where the order or a style names an entry of that category, that one counts instead |
+| The whole work | checks with `field = "whole"`, for every category that an entry describes |
+| An example | where it wins over a value, the answer gives the example and not the value |
+| Parts | a field of an outline or a story is one check that lists what each part wants |
+| No check | a field that is set and has none is named in `unchecked`: nobody can say whether it was kept |
+| Ids | `cdsq.<category>.<field>`; for the whole work `cdsq.<category>.whole.<measure>`, or `cdsq.<category>.whole` where nothing is measured. Generators spell them the same way |
+| What is read | the last commit of each repository, as the door |
+
 ## 4. Back through the chain
 
 When nonsense arrives at the end, it must be possible to walk back and see where it was made. So every work keeps the whole chain, one line for each step and not one for the whole work: the model that plans, the one that writes the prompt and the one that makes the picture are three causes.
@@ -160,7 +190,7 @@ When nonsense arrives at the end, it must be possible to walk back and see where
 | entry, style | path and commit, the part it played, which fields were used, what else was offered; and a hash of the entry as it was resolved, with the examples that were sent | generator |
 | generator | its commit: skill and code | generator |
 | prompt | the text and references as sent | generator |
-| request, model | request id; model and version. A run without a runner names what `by` in `made.toml` names | runner, else the generator |
+| request, model | request id; model and version. A run that did not go through `cai` names what `by` in `made.toml` names | `cai`, else the generator |
 | checks and judges | what each said, who judged, and whether they really looked | generator |
 | outlet and what came back | the work's id with every return | the outlet |
 
@@ -184,7 +214,7 @@ An entry and a model can never be observed directly. Only works are observed. Bo
 - When every model fails at the same order, the order or the check is looked at first.
 - One better result after a very bad one proves nothing; the next is usually better anyway. After a change the same signal must get better over several works. If it does not, the estimate was wrong: the finding is reopened.
 
-An entry carries no score. Estimates with their uncertainty belong to model-evaluation and statistical tooling: model selection asks which categories exist (`cds list --json`) and learns from two different things that must not be mixed: how well a model *describes* (`made.toml` with the reviews, few but telling, and the success of the works made from the entry; the two are kept apart) and how well it *makes* (findings and checks whose `link` is the model).
+An entry carries no score. Estimates with their uncertainty belong to `cai`: it writes down success and failure as reported and advises on models. `cai` holds no list of categories; it asks which there are now (`cds list --json`). It learns from two different things that must not be mixed: how well a model *describes* (`made.toml` with the reviews, few but telling, and the success of the works made from the entry; the two are kept apart) and how well it *makes* (findings and checks whose `link` is the model).
 
 ## 5. Where this leads
 

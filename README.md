@@ -2,7 +2,7 @@
 
 **The root of the design family.** Holds the layout and rules of the family, the style catalogue, the CLI for checking and looking up designs, the door for generators, and the JSON Schemas.
 
-**Border:** `cds` holds no category forms, entries, checks, or reviews of its own (those live in `cdsb`..`cdsz`), and makes no content (generators live outside `cds`).
+**Border:** `cds` holds no category forms, entries, checks, or reviews of its own (those live in `cdsb`..`cdsz`), and makes no content (generators live in media, `cgs`).
 
 **Start here:** [what cds is](docs/CONCEPT.md), [how a category repository is laid out](docs/LAYOUT.md), [how descriptions improve](docs/LOOP.md), and [the data conventions](docs/CONVENTIONS.md).
 
@@ -13,7 +13,7 @@
 | `docs/` | concept, layout, improvement loop, conventions |
 | `styles/` | the style catalogue (`styles/<style>.toml`) |
 | `schema/` | JSON Schemas (2020-12) generated from the Rust types |
-| `conventions/examples/` | reference examples of the bundle, loading, refusals and style shapes |
+| `conventions/examples/` | reference examples of the bundle, checks, loading, refusals and style shapes |
 | `src/` | the `cds` program and library |
 
 ## Commands
@@ -21,13 +21,16 @@
 | Command | Does |
 |---|---|
 | `cds check [<dir>] [--styles <dir>] [--pieces <dir>]` | checks a category repository (`form.toml`), `cdse` trials, `cdsr` gate reviews, `cdsq` checks and findings, an older-shape piece (`rules/`, `context/`, `exemplars/`), or with `--pieces` alone checks the whole family (`missingChecks`, `withoutTool`, `openFindings`, `unreviewedEntries`) |
-| `cds show <category> <entry> --pieces <dir> [--json]` | resolves `<path> + <shared>` for a person and an agent; `--json` outputs the same data |
-| `cds list [<category>] --pieces <dir> [--trials] [--json]` | prints the tree of entry and shared names with each `about`; `--trials` prints the first two lines of each `learned.md`; `--json` outputs the flat node-and-edge graph |
-| `cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]... --pieces <dir> [--client <dir>] [--campaign <dir or file>] [--document <file>]` | prints the bundle for a request, reading `HEAD` commits only |
-| `cds loading --cdsa <dir> [--check]` | writes `LOADING.md` from `loading.toml`; `--check` refuses drift |
+| `cds pull [--pieces <dir>] [--from <address>]` | makes or brings forward this machine's copy of the family (`cds/pieces` in the user's data folder), all repositories at once; what somebody changed there is named and left alone. `show`, `list` and `door` read this copy when `--pieces` is missing; nothing updates it by itself |
+| `cds pieces` | prints the folder of that copy |
+| `cds show <category> <entry> [--pieces <dir>] [--json]` | resolves `<path> + <shared>` for a person and an agent, and says what a mixed entry was mixed from; `trial:<name>/<letter>` in place of the path reads a candidate of an experiment (here and in `cds door --entry`); `--json` outputs the same data |
+| `cds list [<category>] [--pieces <dir>] [--trials] [--json]` | prints the tree of entry and shared names with each `about`; `--trials` prints the first two lines of each `learned.md`; `--json` outputs the flat node-and-edge graph |
+| `cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]... [--pieces <dir>] [--client <dir>] [--campaign <dir or file>] [--document <file>]` | prints the bundle for a request, reading `HEAD` commits only |
+| `cds checks --kind <kind> [the options of door] [--json]` | what a finished work is checked against: every check of its design with the value wanted ([the checks of one work](docs/LOOP.md#the-checks-of-one-work)). The way of a work is: design (`cds door`), build, `cds checks` with the same options, check, deploy |
+| `cds loading --cdsa <dir> [--check [--pieces <dir>]]` | writes `LOADING.md` from `loading.toml`; `--check` refuses drift, and with `--pieces` holds the values of `cdsa/usual.toml` against the forms |
 | `cds schema <dir> [--check]` | writes the JSON Schemas; `--check` refuses stale ones |
 
-Refusals print on stderr as RFC 9457 problem details (`Refusal`) with exit code 1.
+Refusals print on stderr as RFC 9457 problem details (`cal`'s `Refusal`) with exit code 1.
 
 ## From a sentence to a work
 
@@ -61,9 +64,22 @@ From a directory `pieces` holding the family repositories (`cds`, `cdsa`, `cdsb`
 ## Layouts and layers
 
 - **Category repositories** carry `form.toml` and follow [the category layout](docs/LAYOUT.md): `README.md`, `form.toml`, `guide.md`, `entries/<name>/`, and `shared/<name>/`.
-- **Older-shape pieces** (`cdsw`, client designs, and campaign folders) have no `form.toml` and keep `README.md`, `rules/`, `context/`, `exemplars/`, and optional `styles/<style>/`.
+- **Older-shape pieces** (`cdsw`, client designs, and campaign folders) have no `form.toml` and keep `README.md`, `rules/`, `context/`, `exemplars/`, and optional `styles/<style>/`. A client or campaign folder adds `entries/<category>/entry.toml` for what it decides over the own entries (`docs/CONVENTIONS.md`).
 - **Layers in `cds door`:** own pieces at the bottom, then `--client`, `--campaign`, and `--document`. A style may name `[entries]`; `--entry <category>=<path>` overrides the style per category and adds resolved entries to `bundle.entries`.
 
 ## Styles
 
-A style in `styles/<style>.toml` carries `contract`, `id`, `intent`, `kinds`, `pieces`, `state`, optional `include` (inherited styles; circles refused), and optional `[entries]`.
+A style in `styles/<style>.toml` carries `contract`, `id`, `intent`, `kinds`, `pieces`, `state`, optional `include` (inherited styles; circles refused), and optional `[entries]`. None yet.
+
+## Build and test
+
+```sh
+cargo build --locked
+cargo test --locked
+```
+
+The program and its tests need `git`.
+
+## Licence
+
+Tools (program, schemas, documents): LGPL-3.0-only with a linking exception. Content (styles, entries, examples): all rights reserved. In full: [LICENSE.md](LICENSE.md).

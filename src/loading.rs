@@ -1,10 +1,11 @@
 //! The loading declaration, `cdsa/loading.toml`: per generator letter the
 //! design pieces it loads. `LOADING.md` is rendered from it.
 
+use crate::layout::{self, USUAL, Values};
 use crate::{Refusal, Result, check_contract, is_name};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -60,6 +61,51 @@ pub struct Loading {
     /// Markdown below the table.
     pub outro: String,
     pub rows: Vec<Row>,
+}
+
+/// `usual.toml` of `cdsa`: what the works of one kind want instead, by kind, category and field.
+///
+/// A medium can hold works that are read differently: a printed page and a blog are both pages, and
+/// paper is read closer than a screen. A kind also covers those below it, and the longer name counts
+/// more. The file is optional; an older `cds` passes it over.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, JsonSchema)]
+pub struct KindsUsual {
+    #[schemars(extend("const" = 1))]
+    pub contract: u32,
+    #[serde(flatten)]
+    pub kinds: BTreeMap<String, Values>,
+}
+
+impl KindsUsual {
+    /// Reads the file; every kind in it must be one that a generator takes.
+    pub fn parse(source: &str, loading: &Loading) -> Result<KindsUsual> {
+        let read: KindsUsual = toml::from_str(source).map_err(|e| {
+            let why = e.message().lines().next().unwrap_or_default();
+            Refusal::invalid(format!("cdsa: {USUAL}: {why}"))
+        })?;
+        check_contract(read.contract, USUAL)?;
+        match read.kinds.keys().find(|kind| loading.row(kind).is_none()) {
+            Some(kind) => Err(Refusal::invalid(format!(
+                "cdsa: {USUAL}: no generator takes the kind {kind}"
+            ))),
+            None => Ok(read),
+        }
+    }
+
+    /// What works of `kind` want, the shorter names first.
+    pub fn of<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a Values> {
+        // The names of a map come sorted, and a name sorts before those that begin with it.
+        self.kinds
+            .iter()
+            .filter(|(name, _)| covers(name, kind))
+            .map(|(_, values)| values)
+    }
+}
+
+/// Whether the kind `name` is `kind` or lies above it.
+fn covers(name: &str, kind: &str) -> bool {
+    kind.strip_prefix(name)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// Why a name cannot be loaded: it is no design piece, or the experiments.
@@ -170,10 +216,7 @@ impl Loading {
         self.rows
             .iter()
             .flat_map(|row| row.kinds.iter().map(move |k| (k, row)))
-            .filter(|(k, _)| {
-                kind.strip_prefix(k.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-            })
+            .filter(|(k, _)| covers(k, kind))
             .max_by_key(|(k, _)| k.len())
             .map(|(_, row)| row)
     }
@@ -228,7 +271,7 @@ impl Loading {
             }
             let _ = writeln!(
                 out,
-                "| `{}` | `gen-{}` | {} | {kinds} | {pieces} | {} |",
+                "| `{}` | `cgs{}` | {} | {kinds} | {pieces} | {} |",
                 row.letter,
                 row.letter,
                 cell(&row.meaning),
@@ -271,14 +314,33 @@ pub fn write(cdsa: &Path) -> Result<()> {
 }
 
 /// Refuses (`conflict`) a `LOADING.md` that differs from what `loading.toml`
-/// renders.
-pub fn check(cdsa: &Path) -> Result<()> {
+/// renders, and a `usual.toml` that names what no generator takes. With `pieces` its values are held
+/// against the forms of their categories.
+pub fn check(cdsa: &Path, pieces: Option<&Path>) -> Result<()> {
     let loading = Loading::parse(&read(&cdsa.join(DECLARATION))?)?;
-    if read(&cdsa.join(RENDERED))? == loading.render() {
+    if read(&cdsa.join(RENDERED))? != loading.render() {
+        return Err(Refusal::conflict(format!(
+            "{RENDERED} differs from {DECLARATION}; write it again with `cds loading --cdsa <dir>`"
+        )));
+    }
+    if !cdsa.join(USUAL).exists() {
+        return Ok(());
+    }
+    let usual = KindsUsual::parse(&read(&cdsa.join(USUAL))?, &loading)?;
+    let Some(pieces) = pieces else {
+        return Ok(());
+    };
+    let mut faults = Vec::new();
+    for (kind, values) in &usual.kinds {
+        for (category, values) in values {
+            let form = layout::read_folder(&layout::find_category_dir(pieces, category)?)?.form;
+            let ctx = format!("{USUAL}: {kind}: {category}");
+            layout::check_usual_values(&ctx, values, &form, &mut faults);
+        }
+    }
+    if faults.is_empty() {
         Ok(())
     } else {
-        Err(Refusal::conflict(format!(
-            "{RENDERED} differs from {DECLARATION}; write it again with `cds loading --cdsa <dir>`"
-        )))
+        Err(Refusal::invalid(format!("cdsa: {}", faults.join("; "))))
     }
 }

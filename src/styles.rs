@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The catalogue of the commit this program was built from.
+/// The catalogue of the commit this program was built from. Empty until a style is
+/// named. `styles/` and this list are compared by a test, so a new file there has to
+/// be added here as well.
 const BUILT_IN: [(&str, &str); 0] = [];
 
 /// Every kind.

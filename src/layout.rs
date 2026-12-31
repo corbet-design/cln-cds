@@ -13,7 +13,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-const PARTS: [&str; 5] = ["README.md", "form.toml", "guide.md", "entries", "shared"];
+const PARTS: [&str; 6] = [
+    "README.md",
+    "form.toml",
+    USUAL,
+    "guide.md",
+    "entries",
+    "shared",
+];
+
+/// The file of the values that count when nobody says anything.
+pub(crate) const USUAL: &str = "usual.toml";
+/// Its table of what differs on a dark ground.
+const DARK: &str = "dark";
 
 /// Whether `dir` follows the category layout (determined by `form.toml`).
 pub fn has_form(dir: &Path) -> bool {
@@ -141,6 +153,25 @@ pub struct Form {
     pub source: Vec<Source>,
 }
 
+/// Values by category and field.
+pub type Values = BTreeMap<String, Map<String, Value>>;
+
+/// A category's `usual.toml`: what counts when no entry, no style and no word sets a field.
+///
+/// One table per category. The category's own table holds its own fields; any other one says what
+/// a work of this category wants of that category instead of its own usual value: a slide is read
+/// from afar, so `[look]` in `cdsd` sets a larger type than `cdsl` does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Usual {
+    #[schemars(extend("const" = 1))]
+    pub contract: u32,
+    /// The same tables again, only with what differs on a dark ground.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dark: Values,
+    #[serde(flatten)]
+    pub values: Values,
+}
+
 /// One part of an entry when `shape = "parts"`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -212,8 +243,13 @@ pub struct EntryNode {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Category {
     pub form: Form,
+    pub usual: Usual,
     pub entries: BTreeMap<String, EntryNode>,
     pub shared: BTreeMap<String, EntryNode>,
+    /// What a client and a campaign decide in this category, bottom first, with the level's name
+    /// (`client/<name>`). It lies over every entry read from here, also over one that another
+    /// category refers to: a client's colours reach the look through its brand.
+    pub above: Vec<(String, EntryNode)>,
 }
 
 /// What `cds check` reports for a valid category repository.
@@ -258,7 +294,25 @@ pub fn check_with_pieces(dir: &Path, pieces: Option<&Path>) -> Result<Report> {
     let (shared, shared_examples) = count_entries(&cat.shared);
     let mut unreviewed_entries = Vec::new();
     if let Some(pieces_dir) = pieces {
-        let cdsr = crate::piece_dir(pieces_dir, "cdsr");
+        let mut faults = Vec::new();
+        let others: BTreeSet<&String> = cat
+            .usual
+            .values
+            .keys()
+            .chain(cat.usual.dark.keys())
+            .collect();
+        for other in others {
+            let other = read_folder(&find_category_dir(pieces_dir, other)?)?;
+            check_usual(&cat.usual, &other.form, &mut faults);
+        }
+        if !faults.is_empty() {
+            return Err(Refusal::invalid(format!(
+                "{}: {}",
+                dir.display(),
+                faults.join("; ")
+            )));
+        }
+        let cdsr = pieces_dir.join("cdsr");
         if cdsr.join("reviews").is_dir() {
             let reviewed = crate::loop_check::graduated_entries_in(
                 &cdsr,
@@ -324,12 +378,22 @@ pub(crate) fn show_digest(report: &ShowReport) -> String {
 
 fn strip_commit_in_show(mut report: ShowReport) -> ShowReport {
     report.commit = None;
+    report.from = Vec::new();
     report.references = report
         .references
         .into_iter()
         .map(|(k, child)| (k, strip_commit_in_show(child)))
         .collect();
     report
+}
+
+/// One source of a mixed entry (`from` in `entry.toml`), with the level that names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MixedFrom {
+    pub level: String,
+    pub entry: String,
+    pub takes: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -405,6 +469,10 @@ pub struct ShowReport {
     pub resolved: String,
     pub about: String,
     pub state: EntryState,
+    /// Of a mixed entry: what it was mixed from, by level. Only for the reader: the values stand in
+    /// `fields` already, so the digest leaves this out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<MixedFrom>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
     pub fields: Vec<ResolvedField>,
@@ -551,10 +619,73 @@ pub fn show(pieces: &Path, category: &str, expr_str: &str) -> Result<ShowReport>
         cache.insert(cat_name.to_owned(), (cat.clone(), commit.clone()));
         Ok((cat, commit))
     };
-    let (root_cat, root_commit) = load(category)?;
+    let (mut root_cat, mut root_commit) = load(category)?;
+    if let Some(trial) = parse_wanted(expr_str)?.trial {
+        let dir = pieces.join(TRIALS_PIECE);
+        let folder = trial.folder(category);
+        let scan = tree::from_folder_parts(&dir, &[&folder])?;
+        trial.put_into(&mut root_cat, &scan)?;
+        root_commit = git::clean_head_commit(&dir, &[&folder])?;
+    }
     let mut stack = Vec::new();
     let (report, _) = resolve_graph(&root_cat, expr_str, root_commit, &mut load, &mut stack)?;
     Ok(report)
+}
+
+/// The repository of the experiments.
+pub(crate) const TRIALS_PIECE: &str = "cdse";
+const TRIAL_PREFIX: &str = "trial:";
+
+/// One candidate of an experiment: `trial:<name>/<letter>` is `cdse/trials/<category>/<name>/candidates/<letter>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Trial {
+    name: String,
+    letter: String,
+}
+
+impl Trial {
+    fn key(&self) -> String {
+        format!("{TRIAL_PREFIX}{}/{}", self.name, self.letter)
+    }
+
+    pub(crate) fn folder(&self, category: &str) -> String {
+        format!("trials/{category}/{}/candidates/{}", self.name, self.letter)
+    }
+
+    /// Adds the candidate to the entries of its category, read by the category's own form. It gets
+    /// the name it is asked by, which no entry can have, so production never meets it by chance.
+    pub(crate) fn put_into(&self, cat: &mut Category, scan: &Scan) -> Result<()> {
+        let folder = self.folder(&cat.form.category);
+        if !scan.dirs.contains(&folder) {
+            return Err(Refusal::not_found(format!(
+                "no experiment candidate {TRIALS_PIECE}/{folder}; `cds list --trials` names the experiments"
+            )));
+        }
+        let above = folder
+            .strip_suffix(self.letter.as_str())
+            .unwrap_or_default();
+        let mut faults = Vec::new();
+        let node = parse_entry_subtree(
+            scan,
+            above,
+            &self.letter,
+            "",
+            Some(&cat.form),
+            false,
+            &mut faults,
+        );
+        let (Some(mut node), true) = (node, faults.is_empty()) else {
+            return Err(Refusal::invalid(format!(
+                "{TRIALS_PIECE}: {}",
+                faults.join("; ")
+            )));
+        };
+        // Nobody has agreed to an experiment, whatever its file says. One draft level makes the
+        // whole answer a draft.
+        node.meta.state = EntryState::Draft;
+        cat.entries.insert(self.key(), node);
+        Ok(())
+    }
 }
 
 pub(crate) fn resolve_graph<F>(
@@ -693,7 +824,23 @@ struct LocalResolved {
 }
 
 fn resolve_local(cat: &Category, expr_str: &str) -> Result<(ShowReport, LocalResolved)> {
-    let expr = parse_expr(expr_str)?;
+    let above = || cat.above.iter().map(|(label, node)| (label.clone(), node));
+    if let (true, Some((_, top))) = (expr_str.is_empty(), cat.above.last()) {
+        // Nobody chose an entry here, but the client or the campaign decides something.
+        let levels: Vec<_> = above().collect();
+        let names: Vec<&str> = levels.iter().map(|(label, _)| label.as_str()).collect();
+        let name = names.join(" + ");
+        let about = top.meta.about.clone();
+        return Ok(resolve_levels(
+            cat,
+            &levels,
+            &name,
+            &name,
+            about,
+            Vec::new(),
+        ));
+    }
+    let expr = parse_wanted(expr_str)?.expr;
     let mut fallbacks = Vec::new();
     let mut levels: Vec<(String, &EntryNode)> = Vec::new();
 
@@ -760,6 +907,7 @@ fn resolve_local(cat: &Category, expr_str: &str) -> Result<(ShowReport, LocalRes
     } else {
         format!("{resolved_path_str} + {}", used_shared.join(" + "))
     };
+    levels.extend(above());
     Ok(resolve_levels(
         cat, &levels, expr_str, &resolved, about, fallbacks,
     ))
@@ -922,6 +1070,16 @@ fn resolve_levels(
         resolved: resolved.to_owned(),
         about,
         state,
+        from: levels
+            .iter()
+            .flat_map(|(label, node)| {
+                node.meta.from.iter().map(|f| MixedFrom {
+                    level: label.clone(),
+                    entry: f.entry.clone(),
+                    takes: f.takes.clone(),
+                })
+            })
+            .collect(),
         fallbacks,
         fields,
         parts,
@@ -1004,6 +1162,12 @@ fn write_show_body(out: &mut String, indent: &str, report: &ShowReport) {
         let _ = writeln!(out, "{indent}entry: {} ({state})", report.resolved);
     }
     let _ = writeln!(out, "{indent}about: {}", report.about);
+    if !report.from.is_empty() {
+        let _ = writeln!(out, "{indent}mixed from:");
+        for f in &report.from {
+            let _ = writeln!(out, "{indent}  {}: {} (from {})", f.entry, f.takes, f.level);
+        }
+    }
 
     if !report.fields.is_empty() {
         let _ = writeln!(out, "{indent}fields:");
@@ -1093,7 +1257,7 @@ fn write_field_line(out: &mut String, indent: &str, f: &ResolvedField) {
     let _ = writeln!(out, "{indent}{} = {from} — {meaning}", f.id);
 }
 
-fn format_value(val: &Value) -> String {
+pub(crate) fn format_value(val: &Value) -> String {
     match val {
         Value::String(s) => s.clone(),
         Value::Array(items) => {
@@ -1680,11 +1844,20 @@ pub(crate) fn parse(scan: &Scan) -> (Option<Category>, Vec<String>) {
     let entries = parse_top_entries(scan, "entries", form.as_ref(), &mut faults);
     let shared = parse_top_entries(scan, "shared", form.as_ref(), &mut faults);
 
+    let usual = match tree.get(USUAL) {
+        Some(Node::File(bytes)) => shape::utf8(USUAL, bytes, &mut faults)
+            .and_then(|src| parse_usual(src, form.as_ref(), &mut faults)),
+        _ => None,
+    }
+    .unwrap_or_default();
+
     let category = if faults.is_empty() {
         form.map(|form| Category {
             form,
+            usual,
             entries,
             shared,
+            above: Vec::new(),
         })
     } else {
         None
@@ -1834,6 +2007,35 @@ pub(crate) fn parse_entry_subtree(
         examples,
         children,
     })
+}
+
+/// Reads what a client's or campaign's folder decides in one category (`entries/<category>/`):
+/// one level, an `entry.toml` and perhaps `words.md`, checked by the category's own form.
+pub(crate) fn parse_above(scan: &Scan, form: &Form) -> (Option<EntryNode>, Vec<String>) {
+    let mut faults = Vec::new();
+    let node = parse_entry(
+        scan,
+        "entries/",
+        &form.category,
+        "",
+        Some(form),
+        &mut faults,
+    );
+    if let Some(node) = &node {
+        if !node.examples.is_empty() {
+            faults.push(format!(
+                "entries/{}/examples: examples of a client or a campaign go into exemplars/",
+                form.category
+            ));
+        }
+        if !node.children.is_empty() {
+            faults.push(format!(
+                "entries/{}: one level only; it lies over every sublevel of ours",
+                form.category
+            ));
+        }
+    }
+    (node, faults)
 }
 
 fn parse_examples(
@@ -2210,6 +2412,67 @@ fn parse_form(source: &str, faults: &mut Vec<String>) -> Option<Form> {
         part_field,
         source: sources,
     })
+}
+
+/// Reads `usual.toml`. Values of the category's own fields must fit its form; those of other
+/// categories are held against their forms by [`check_with_pieces`], which has them at hand.
+fn parse_usual(source: &str, form: Option<&Form>, faults: &mut Vec<String>) -> Option<Usual> {
+    let table: toml::Table = match source.parse() {
+        Ok(t) => t,
+        Err(e) => {
+            let why = e.message().lines().next().unwrap_or_default();
+            faults.push(format!("{USUAL}: not valid TOML: {why}"));
+            return None;
+        }
+    };
+    let mut usual = Usual {
+        contract: need_contract(USUAL, &table, faults),
+        ..Usual::default()
+    };
+    for key in table.keys().filter(|key| *key != "contract") {
+        if key != DARK {
+            let values = opt_json_map(USUAL, &table, key, faults);
+            usual.values.insert(key.clone(), values);
+        } else if let Some(dark) = table[key].as_table() {
+            for key in dark.keys() {
+                let values = opt_json_map("usual.toml: dark", dark, key, faults);
+                usual.dark.insert(key.clone(), values);
+            }
+        } else {
+            faults.push(format!("{USUAL}: {DARK}: must hold tables"));
+        }
+    }
+    if let Some(form) = form {
+        check_usual(&usual, form, faults);
+    }
+    Some(usual)
+}
+
+/// Holds the usual values of the fields of `form`'s category against it.
+fn check_usual(usual: &Usual, form: &Form, faults: &mut Vec<String>) {
+    for (table, values) in [("", &usual.values), ("dark.", &usual.dark)] {
+        let Some(values) = values.get(&form.category) else {
+            continue;
+        };
+        let ctx = format!("{USUAL}: {table}{}", form.category);
+        check_usual_values(&ctx, values, form, faults);
+    }
+}
+
+/// Holds usual values of one category against its form.
+pub(crate) fn check_usual_values(
+    ctx: &str,
+    values: &Map<String, Value>,
+    form: &Form,
+    faults: &mut Vec<String>,
+) {
+    check_field_values(ctx, values, &form.field, faults);
+    // What makes an entry recognisable cannot be usual.
+    for def in form.field.iter().filter(|def| def.group == "essence") {
+        if values.contains_key(&def.id) {
+            faults.push(format!("{ctx}: {}: only an entry has it", def.id));
+        }
+    }
 }
 
 fn parse_field_list(
@@ -2625,6 +2888,44 @@ pub(crate) fn parse_expr(expr: &str) -> Result<Expr> {
         shared.push(parse_segments(part, expr)?);
     }
     Ok(Expr { path, shared })
+}
+
+/// What a person or a generator asks for by name: an entry, or a candidate of an experiment, so that
+/// a first work can be made from it before anybody reviews it (`docs/LOOP.md`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    pub expr: Expr,
+    pub trial: Option<Trial>,
+}
+
+/// Reads such a name. Descriptions themselves (entries, styles, reviews) go through `parse_expr`,
+/// which knows no experiments: production never leans on one.
+pub(crate) fn parse_wanted(text: &str) -> Result<Wanted> {
+    let Some(rest) = text.trim_start().strip_prefix(TRIAL_PREFIX) else {
+        return Ok(Wanted {
+            expr: parse_expr(text)?,
+            trial: None,
+        });
+    };
+    let mut expr = parse_expr(rest)?;
+    let trial = match expr.path.as_slice() {
+        [name, letter, ..] if letter.len() == 1 && letter.as_bytes()[0].is_ascii_lowercase() => {
+            Trial {
+                name: name.clone(),
+                letter: letter.clone(),
+            }
+        }
+        _ => {
+            return Err(Refusal::invalid(format!(
+                "{text:?}: an experiment is asked for as {TRIAL_PREFIX}<name>/<letter of the candidate>"
+            )));
+        }
+    };
+    expr.path.splice(0..2, [trial.key()]);
+    Ok(Wanted {
+        expr,
+        trial: Some(trial),
+    })
 }
 
 fn parse_segments(part: &str, full: &str) -> Result<Vec<String>> {

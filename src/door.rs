@@ -9,9 +9,9 @@
 use crate::git::Checkout;
 use crate::layers::{self, Above, Kind, Layer, Origin, Stack};
 use crate::layout::{
-    self, EntryState, Fallback, ResolvedField, ResolvedPart, ShowExample, ShowWords,
+    self, EntryState, Fallback, ResolvedField, ResolvedPart, ShowExample, ShowWords, USUAL,
 };
-use crate::loading::{DECLARATION, Loading};
+use crate::loading::{DECLARATION, KindsUsual, Loading};
 use crate::shape::{self, Exemplar, Rules, Text};
 use crate::styles::{self, Style};
 use crate::{CONTRACT, Refusal, Result, is_name, is_plain_name, tree};
@@ -114,6 +114,12 @@ pub struct Bundle {
     /// Resolved entries from the style and `--entry`, keyed by category.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub entries: BTreeMap<String, LoadedEntry>,
+    /// What counts for a field that nothing above sets, by category and field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub usual: layout::Values,
+    /// What of it differs on a dark ground.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub usual_dark: layout::Values,
 }
 
 /// Answers a query from the checkouts in `pieces`.
@@ -155,7 +161,7 @@ pub fn ask_with_entries(
         if !is_plain_name(category) {
             return Err(Refusal::invalid(format!("{category:?} is not a category")));
         }
-        layout::parse_expr(expr)?;
+        layout::parse_wanted(expr)?;
     }
 
     let agents = Checkout::open(&crate::piece_dir(pieces, "cdsa"))?;
@@ -163,6 +169,12 @@ pub fn ask_with_entries(
     let row = loading
         .row(&query.kind)
         .ok_or_else(|| Refusal::not_found(format!("no generator takes the kind {}", query.kind)))?;
+
+    let of_kinds = if agents.list(&[USUAL])?.is_empty() {
+        KindsUsual::default()
+    } else {
+        KindsUsual::parse(&agents.text(USUAL)?, &loading)?
+    };
 
     let (style, mut style_entries) = match style_id {
         Some(id) => {
@@ -189,10 +201,14 @@ pub fn ask_with_entries(
     let mut stack = Stack::default();
     let mut layers = Vec::new();
     let mut loaded = Vec::new();
+    let mut usuals = Vec::new();
     for name in loading.pieces(row) {
         let checkout = Checkout::open(&crate::piece_dir(pieces, name))?;
         let part = if layout::has_form_in_commit(&checkout)? {
-            let _ = layout::read_commit(&checkout)?;
+            let category = layout::read_commit(&checkout)?;
+            // The row begins with the piece of the generator's own medium.
+            let medium = row.pieces.first().is_some_and(|first| first == name);
+            usuals.push((medium, category.form.category, category.usual));
             layers::PartLike::empty()
         } else {
             let (piece, faults) = shape::parse(&tree::from_commit(&checkout, |_| true)?);
@@ -232,7 +248,9 @@ pub fn ask_with_entries(
             exemplars: part.exemplars,
         });
     }
-    for upper in above.read(asked)? {
+    let uppers = above.read(asked)?;
+    let entries = resolve_entries(pieces, &wanted_entries, &uppers)?;
+    for upper in uppers {
         stack.lay(
             &upper.rules,
             &Origin {
@@ -243,9 +261,15 @@ pub fn ask_with_entries(
         layers.push(upper.layer);
     }
 
-    let entries = resolve_entries(pieces, &wanted_entries)?;
-
     let (rules, provenance) = stack.finish();
+    let mut usual_values = usual(
+        usuals
+            .iter()
+            .map(|(medium, own, u)| (*medium, own, &u.values)),
+    );
+    for wants in of_kinds.of(&query.kind) {
+        lay(&mut usual_values, wants);
+    }
     Ok(Bundle {
         contract: CONTRACT,
         query,
@@ -259,13 +283,68 @@ pub fn ask_with_entries(
         rules,
         provenance,
         entries,
+        usual: usual_values,
+        usual_dark: usual(
+            usuals
+                .iter()
+                .map(|(medium, own, u)| (*medium, own, &u.dark)),
+        ),
     })
 }
 
+/// Lays these values over those.
+fn lay(under: &mut layout::Values, over: &layout::Values) {
+    for (category, fields) in over {
+        under
+            .entry(category.clone())
+            .or_default()
+            .extend(fields.clone());
+    }
+}
+
+/// Lays the usual values of the loaded categories together. Every category says its own; only the
+/// one of the generator's medium also says what its works want of the others, and that wins.
+fn usual<'a>(
+    categories: impl Iterator<Item = (bool, &'a String, &'a layout::Values)>,
+) -> layout::Values {
+    let mut out = layout::Values::new();
+    let mut medium_wants = Vec::new();
+    for (medium, own, values) in categories {
+        for (category, fields) in values {
+            if category == own {
+                out.entry(category.clone())
+                    .or_default()
+                    .extend(fields.clone());
+            } else if medium {
+                medium_wants.push((category, fields));
+            }
+        }
+    }
+    for (category, fields) in medium_wants {
+        out.entry(category.clone())
+            .or_default()
+            .extend(fields.clone());
+    }
+    out
+}
+
+/// Resolves the chosen entries. What a client or a campaign decides in a category lies on top; in a
+/// category nobody chose an entry for, it is the whole description.
 fn resolve_entries(
     pieces: &Path,
-    wanted: &BTreeMap<String, String>,
+    chosen: &BTreeMap<String, String>,
+    uppers: &[layers::Read],
 ) -> Result<BTreeMap<String, LoadedEntry>> {
+    let mut wanted = chosen.clone();
+    for upper in uppers {
+        for category in upper
+            .entries
+            .iter()
+            .flat_map(|scan| layout::direct_child_dirs(scan, "entries/"))
+        {
+            wanted.entry(category).or_default();
+        }
+    }
     let mut out = BTreeMap::new();
     if wanted.is_empty() {
         return Ok(out);
@@ -280,7 +359,7 @@ fn resolve_entries(
         let _ = (commit, pieces_by_cat.get(cat_name));
     }
 
-    for (category, expr) in wanted {
+    for (category, expr) in &wanted {
         let mut load = |cat_name: &str| -> Result<(layout::Category, Option<String>)> {
             if let Some((_, commit, cat)) = cache.get(cat_name) {
                 return Ok((cat.clone(), Some(commit.clone())));
@@ -296,18 +375,52 @@ fn resolve_entries(
                     pieces.display()
                 )));
             };
-            let cat = layout::read_commit(checkout)?;
+            let mut cat = layout::read_commit(checkout)?;
+            for upper in uppers {
+                let Some(scan) = &upper.entries else { continue };
+                if !scan.dirs.contains(&format!("entries/{cat_name}")) {
+                    continue;
+                }
+                let (node, faults) = layout::parse_above(scan, &cat.form);
+                match node {
+                    Some(node) if faults.is_empty() => cat.above.push((upper.level(), node)),
+                    _ => {
+                        return Err(Refusal::invalid(format!(
+                            "{}: {}",
+                            upper.level(),
+                            faults.join("; ")
+                        )));
+                    }
+                }
+            }
             cache.insert(
                 cat_name.to_owned(),
                 (piece.clone(), checkout.commit.clone(), cat.clone()),
             );
             Ok((cat, Some(checkout.commit.clone())))
         };
-        let (root_cat, root_commit) = load(category)?;
+        let (mut root_cat, mut root_commit) = load(category)?;
+        let trial = match expr.as_str() {
+            "" => None,
+            expr => layout::parse_wanted(expr)?.trial,
+        };
+        if let Some(trial) = &trial {
+            let checkout = Checkout::open(&pieces.join(layout::TRIALS_PIECE))?;
+            let scan =
+                crate::tree::from_commit_parts(&checkout, &[&trial.folder(category)], |_| true)?;
+            trial.put_into(&mut root_cat, &scan)?;
+            root_commit = Some(checkout.commit);
+        }
         let mut stack = Vec::new();
         let (resolved, _) =
             layout::resolve_graph(&root_cat, expr, root_commit, &mut load, &mut stack)?;
-        out.insert(category.clone(), to_loaded_entry(resolved, &pieces_by_cat));
+        let mut entry = to_loaded_entry(resolved, &pieces_by_cat);
+        if trial.is_some() {
+            // Piece and commit say where the description lies, so that a work can be traced back
+            // to the experiment and not to the category it might enter one day.
+            entry.piece = layout::TRIALS_PIECE.to_owned();
+        }
+        out.insert(category.clone(), entry);
     }
     Ok(out)
 }

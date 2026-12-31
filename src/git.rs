@@ -16,9 +16,15 @@ const REDIRECTS: [&str; 7] = [
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 ];
 
-/// Checks whether `host` is listed in the `CDS_FORGE_HOSTS` environment variable
-/// (comma-separated, trimmed, ASCII case-insensitive).
+/// The host names of the forge the family is published on.
+const FORGE: [&str; 2] = ["git.corbet.ch", "forge.corbet.ch"];
+
+/// Whether `host` is a forge whose repositories are named `<org>/<repo>`: the family's own, or one
+/// listed in the `CDS_FORGE_HOSTS` environment variable (comma-separated, ASCII case-insensitive).
 fn is_forge_host(host: &str) -> bool {
+    if FORGE.iter().any(|name| name.eq_ignore_ascii_case(host)) {
+        return true;
+    }
     let Ok(raw) = std::env::var("CDS_FORGE_HOSTS") else {
         return false;
     };
@@ -29,7 +35,7 @@ fn is_forge_host(host: &str) -> bool {
 }
 
 /// `<org>/<repo>` when `address` (a URL, or `[user@]host:path`) names a
-/// repository on a forge host listed in `CDS_FORGE_HOSTS`. User information and ports are dropped.
+/// repository on a forge host (see `is_forge_host`). User information and ports are dropped.
 fn on_forge(address: &str) -> Option<String> {
     let (authority, path) = match address.split_once("://") {
         Some(("https" | "http" | "ssh" | "git", rest)) => rest.split_once('/')?,
@@ -114,6 +120,33 @@ fn output(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
     } else {
         Err(failed(dir, args, &out))
     }
+}
+
+/// Runs a git command that may change the checkout or ask the network (`cds pull`). It never waits
+/// for a person at the terminal, and gives up on a server that sends nothing for a minute.
+pub(crate) fn fetched(dir: &Path, args: &[&str]) -> Result<()> {
+    let out = command(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60"])
+        .args(args)
+        .output()
+        .map_err(|e| unavailable(dir, e))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(failed(dir, args, &out))
+    }
+}
+
+/// Whether nothing was changed or added since the last commit.
+pub(crate) fn clean(dir: &Path) -> Result<bool> {
+    Ok(output(dir, &["status", "--porcelain"])?.is_empty())
+}
+
+/// The commit `name` stands for.
+pub(crate) fn commit_of(dir: &Path, name: &str) -> Result<String> {
+    find(dir, &format!("{name}^{{commit}}"))?
+        .ok_or_else(|| Refusal::unavailable(format!("{}: no {name}", dir.display())))
 }
 
 /// The object `name` stands for; `None` when it names nothing.

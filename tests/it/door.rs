@@ -1,6 +1,6 @@
 use crate::args;
 use crate::fixtures::*;
-use cds::Code;
+use cal::convention::agent::Code;
 use cds::door::{Bundle, Query};
 use cds::layers::Above;
 use sha2::{Digest, Sha256};
@@ -356,6 +356,60 @@ check = "code"
 }
 
 #[test]
+fn the_medium_says_what_is_usual_in_the_others_too() {
+    let pieces = world("door-usual");
+    add_voice_category(&pieces);
+    let form = std::fs::read_to_string(pieces.join("cdsv/form.toml")).unwrap();
+    let category = |piece: &str, name: &str, usual: &str| {
+        let dir = pieces.join(piece);
+        std::fs::remove_dir_all(&dir).unwrap();
+        write(&dir, "README.md", "readme\n");
+        write(&dir, "guide.md", "guide\n");
+        let form = form.replace("category = \"voice\"", &format!("category = {name:?}"));
+        write(&dir, "form.toml", form);
+        write(&dir, "entries/README.md", "none yet\n");
+        write(&dir, "shared/README.md", "none yet\n");
+        write(&dir, "usual.toml", format!("contract = 1\n{usual}"));
+        commit(&dir);
+    };
+    category("cdsg", "graphic", "[graphic]\npace = 1\n[look]\npace = 2\n");
+    category(
+        "cdsl",
+        "look",
+        "[look]\npace = 3\n[graphic]\npace = 4\n[dark.look]\npace = 5\n",
+    );
+    let bundle = ask(&pieces, query("graphic.card", None)).unwrap();
+    assert_eq!(bundle.usual["graphic"]["pace"], 1);
+    // The graphic asked for it; what a look wants of a graphic concerns only works of its own.
+    assert_eq!(bundle.usual["look"]["pace"], 2);
+    assert_eq!(bundle.usual_dark["look"]["pace"], 5);
+    assert_eq!(bundle.usual_dark.len(), 1);
+
+    // One kind of work wants something else than its medium, and one below it something else again.
+    let cdsa = pieces.join("cdsa");
+    let kinds = "[graphic.look]\npace = 6\n[\"graphic.card\".look]\npace = 7\n";
+    write(&cdsa, "usual.toml", format!("contract = 1\n{kinds}"));
+    commit(&cdsa);
+    let pace = |kind: &str| ask(&pieces, query(kind, None)).unwrap().usual["look"]["pace"].clone();
+    assert_eq!(pace("graphic.card"), 7);
+    assert_eq!(pace("graphic.chart"), 6);
+    write(
+        &cdsa,
+        "usual.toml",
+        "contract = 1\n[grafic.look]\npace = 6\n",
+    );
+    commit(&cdsa);
+    let refused = ask(&pieces, query("graphic.card", None)).unwrap_err();
+    assert!(
+        refused
+            .reason
+            .contains("no generator takes the kind grafic"),
+        "{}",
+        refused.reason
+    );
+}
+
+#[test]
 fn style_entries_and_cli_entry_add_entries_to_bundle_with_commit() {
     let pieces = world("door-entries");
     let voice_commit = add_voice_category(&pieces);
@@ -533,7 +587,7 @@ check = "person"
     write(
         &pieces.join("cdsv"),
         "entries/bruno/quiet-card/entry.toml",
-        "contract = 1\nabout = \"Soft tone.\"\n\n[fields]\npace = 105\n",
+        "contract = 1\nabout = \"Soft quiet-card.\"\n\n[fields]\npace = 105\n",
     );
     let _ = commit(&pieces.join("cdsv"));
     let _ = commit(&tone);
@@ -567,4 +621,204 @@ check = "person"
     let err = refusal(&out);
     assert_eq!(err.code, Code::Invalid);
     assert!(err.reason.contains("circular"), "{}", err.reason);
+}
+
+/// "Every creation starts as an experiment": a first work is made from a candidate before anybody
+/// reviews it, so a candidate must be askable by name, and the work must be traceable to `cdse`.
+#[test]
+fn a_candidate_of_an_experiment_is_asked_for_by_name() {
+    let pieces = world("door-trial");
+    let voice_commit = add_voice_category(&pieces);
+    let trials = pieces.join("cdse");
+    let base = "trials/voice/eva/candidates/b";
+    // The file claims to be agreed; nobody has reviewed it.
+    write(
+        &trials,
+        &format!("{base}/entry.toml"),
+        "contract = 1\nabout = \"Eva.\"\nstate = \"agreed\"\n\n[fields]\npace = 100\n",
+    );
+    write(
+        &trials,
+        &format!("{base}/at-work/entry.toml"),
+        "contract = 1\nabout = \"Eva at work.\"\n\n[fields]\npace = 105\n",
+    );
+    let trial_commit = commit(&trials);
+
+    let ask_voice = |expr: &str| {
+        cds::door::ask_with_entries(
+            &pieces,
+            query("graphic.card", None),
+            &Above::default(),
+            &BTreeMap::from([("voice".to_owned(), expr.to_owned())]),
+        )
+        .map(|bundle| bundle.entries["voice"].clone())
+    };
+    for (expr, pace) in [
+        ("trial:eva/b", 100),
+        ("trial:eva/b/at-work", 105),
+        ("trial:eva/b/at-work + tired", 110),
+    ] {
+        let voice = ask_voice(expr).unwrap();
+        assert_eq!(voice.piece, "cdse");
+        assert_eq!(voice.commit, trial_commit);
+        assert_eq!(voice.resolved, expr);
+        assert_eq!(voice.state, cds::layout::EntryState::Draft);
+        let found = voice.fields.iter().find(|f| f.id == "pace").unwrap();
+        assert_eq!(found.value, Some(serde_json::json!(pace)), "{expr}");
+        let shown = cds::layout::show(&pieces, "voice", expr).unwrap();
+        assert_eq!(shown.commit.as_deref(), Some(trial_commit.as_str()));
+        assert_eq!(shown.fields, voice.fields);
+    }
+    // Production is read as before.
+    assert_eq!(ask_voice("ada").unwrap().commit, voice_commit);
+
+    for (expr, code) in [
+        ("trial:eva/z", Code::NotFound),
+        ("trial:nobody/a", Code::NotFound),
+        ("trial:eva", Code::Invalid),
+        ("trial:eva/bb", Code::Invalid),
+        ("trial:../b", Code::Invalid),
+        ("ada + trial:eva/b", Code::Invalid),
+    ] {
+        assert_eq!(ask_voice(expr).unwrap_err().code, code, "{expr}");
+    }
+
+    // A style is production and cannot lean on an experiment.
+    write(
+        &pieces.join("cds"),
+        "styles/leaning.toml",
+        "contract = 1\nid = \"leaning\"\nintent = \"x\"\nkinds = [\"graphic\"]\npieces = []\nstate = \"draft\"\n\n[entries]\nvoice = \"trial:eva/b\"\n",
+    );
+    commit(&pieces.join("cds"));
+    assert_eq!(
+        ask(&pieces, query("graphic.card", Some("leaning")))
+            .unwrap_err()
+            .code,
+        Code::Invalid
+    );
+}
+
+#[test]
+fn a_mixed_entry_says_what_it_was_mixed_from() {
+    let pieces = world("door-mixed");
+    add_voice_category(&pieces);
+    let voice = pieces.join("cdsv");
+    let entry = |from: &str| {
+        format!("contract = 1\nabout = \"Like both.\"\n{from}\n[fields]\npace = 115\n")
+    };
+    write(
+        &voice,
+        "entries/dora/entry.toml",
+        entry(
+            "from = [{ entry = \"ada\", takes = \"the patience\" }, { entry = \"bruno\", takes = \"the pace\" }]",
+        ),
+    );
+    write(&voice, "entries/plain/entry.toml", entry(""));
+    commit(&voice);
+    let text = |name| {
+        let shown = cds::layout::show(&pieces, "voice", name).unwrap();
+        cds::layout::render_show(&shown)
+    };
+    assert!(
+        text("dora").contains("mixed from:\n  ada: the patience (from dora)\n  bruno: the pace")
+    );
+    assert!(!text("ada").contains("mixed from"));
+}
+
+/// A client's description lies over whatever entry was chosen, a campaign's over the client's.
+#[test]
+fn a_client_and_a_campaign_lie_over_the_chosen_entry() {
+    let pieces = world("door-above");
+    add_voice_category(&pieces);
+    let folder = |name: &str, entry: &str| {
+        let dir = pieces.join(name);
+        empty_piece(&dir);
+        write(&dir, "entries/voice/entry.toml", entry);
+        dir
+    };
+    let acme = folder(
+        "acme",
+        "contract = 1\nabout = \"Never hurried.\"\n\n[fields]\npace = 90\nsignature = \"their pause\"\n",
+    );
+    let client_commit = commit(&acme);
+    let spring = folder(
+        "spring",
+        "contract = 1\nabout = \"Brisk.\"\n\n[fields]\npace = 170\n",
+    );
+    commit(&spring);
+
+    let ask_voice = |chosen: Option<&str>, campaign: bool| {
+        let chosen = chosen
+            .map(|expr| ("voice".to_owned(), expr.to_owned()))
+            .into_iter()
+            .collect();
+        let above = Above {
+            client: Some(acme.clone()),
+            campaign: campaign.then(|| spring.clone()),
+            document: None,
+        };
+        cds::door::ask_with_entries(&pieces, query("graphic.card", None), &above, &chosen)
+    };
+    let field = |voice: &cds::door::LoadedEntry, id: &str| {
+        let found = voice.fields.iter().find(|f| f.id == id).unwrap();
+        (found.value.clone().unwrap(), found.level.clone())
+    };
+
+    let bundle = ask_voice(Some("ada"), false).unwrap();
+    let voice = &bundle.entries["voice"];
+    assert_eq!(voice.resolved, "ada");
+    assert_eq!(
+        field(voice, "pace"),
+        (serde_json::json!(90), "client/acme".to_owned())
+    );
+    let client = bundle.layers.last().unwrap();
+    assert_eq!(client.commit.as_deref(), Some(client_commit.as_str()));
+
+    let voice = &ask_voice(Some("ada"), true).unwrap().entries["voice"];
+    assert_eq!(field(voice, "pace").1, "campaign/spring");
+    assert_eq!(field(voice, "signature").1, "client/acme");
+
+    // Nobody chose a voice: the client's description is the whole one.
+    let voice = &ask_voice(None, true).unwrap().entries["voice"];
+    assert_eq!(voice.resolved, "client/acme + campaign/spring");
+    assert_eq!(field(voice, "pace").0, serde_json::json!(170));
+
+    // The client's folder is checked by our forms, and refused as a whole.
+    let check = |with_pieces: bool| {
+        let mut call = args!["check", acme.to_str().unwrap()].to_vec();
+        if with_pieces {
+            call.extend(args!["--pieces", pieces.to_str().unwrap()]);
+        }
+        cds(&call)
+    };
+    assert_eq!(check(true).status.code(), Some(0));
+    assert!(refusal(&check(false)).reason.contains("--pieces"));
+    for (path, text, why) in [
+        (
+            "entries/voice/entry.toml",
+            "contract = 1\nabout = \"x\"\n\n[fields]\npace = \"slow\"\n",
+            "must be a number",
+        ),
+        (
+            "entries/voice/at-work/entry.toml",
+            "contract = 1\nabout = \"x\"\n",
+            "one level only",
+        ),
+        (
+            "entries/smell/entry.toml",
+            "contract = 1\nabout = \"x\"\n",
+            "no category",
+        ),
+    ] {
+        let before = std::fs::read_to_string(acme.join(path)).ok();
+        write(&acme, path, text);
+        commit(&acme);
+        let door = ask_voice(Some("ada"), false).unwrap_err();
+        assert!(door.reason.contains(why), "{path}: {}", door.reason);
+        assert!(refusal(&check(true)).reason.contains(why), "{path}");
+        match before {
+            Some(text) => write(&acme, path, text),
+            None => std::fs::remove_dir_all(acme.join(path).parent().unwrap()).unwrap(),
+        }
+    }
 }

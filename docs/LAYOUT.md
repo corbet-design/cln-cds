@@ -6,6 +6,7 @@ The same layout in every category, so that a person who knows one repository can
 cdsv/
   README.md            what the category is, and the list of its entries
   form.toml            what can be decided: every field, its meaning, its values
+  usual.toml           what counts when nobody says anything (optional)
   guide.md             how to describe one well, and where the form comes from
   entries/
     ada/
@@ -91,6 +92,40 @@ Every form begins with the same group, `essence`, with the same three fields. A 
 
 The other groups say the same thing more exactly. `ref` points to an entry of another category; `category = "voice"` in the field says which. The lookup follows it and answers with that entry and its commit; a circle or a missing entry is refused. A field left empty is filled from the entry referred to when both forms have a field of the same name, type and unit (a look takes its colours from its brand), and the answer says where the value came from. With `shape = "parts"` the form has `[[part_field]]` besides `[[field]]`: `[[field]]` describes the whole, `[[part_field]]` one part of the order.
 
+## usual.toml
+
+What a generator takes for a field that no entry, no style and no word sets. A generator holds no such values of its own: whoever wants other margins on every slide changes them here, and whoever wants them on some slides writes an entry.
+
+```toml
+contract = 1
+
+[deck]                      # the category's own fields
+margin-x = 6
+
+[look]                      # what its works want of another category
+line-height = 1.38
+
+[dark.look]                 # only what differs on a dark ground
+border = "#64748b"
+```
+
+| Matter | Rule |
+|---|---|
+| Whose value counts | the closest word: the kind of work (`cdsa/usual.toml`), else the category of the generator's own medium (the first piece in its row of `cdsa/loading.toml`), else the field's own category |
+| What it is not | a wish. The record says of every value of an entry whether it was followed; a usual one is never named, and one that a generator cannot use is passed over |
+| When it does not fit | an entry's value gives way to the usual one, and the record says so. Content that does not fit the usual values either is refused |
+| The essence | `character`, `signature` and `never` are never usual: only an entry has them |
+| Checking | `cds check` holds a category's own values against its form, and with `--pieces` those for other categories against theirs |
+
+`cdsa/usual.toml` says what one kind of work wants where its medium holds others too. A printed page and a blog are both pages, and paper is read closer than a screen:
+
+```toml
+contract = 1
+
+[print.look]
+type-base = 14
+```
+
 ## entry.toml
 
 ```toml
@@ -134,7 +169,7 @@ tone = "warm-short"
 ```
 
 ```toml
-# styles/warm-film.toml
+# styles/evening-film.toml
 include = ["ada"]           # other styles, so that styles of different categories can be put together
 [entries]
 image = "soft-paper"
@@ -144,7 +179,7 @@ voice = "ada + festive"     # what a style says itself wins over what it include
 | Matter | Rule |
 |---|---|
 | Order | an entry named in an order wins over the one of the style |
-| Sublevel of a style | `ada/quiet` asks every category for that sublevel; where a category has none, the nearest level above answers and says so |
+| Sublevel of a style | `ada/tired` asks every category for that sublevel; where a category has none, the nearest level above answers and says so |
 | Circles | a style that includes itself, by whatever way, is refused |
 | Two that do not fit | each category's guide names what must agree with its neighbours (a face of seventy and a voice of twenty); the lookup points it out and does not decide |
 
@@ -181,4 +216,4 @@ There are two ways to put things together, and they are not the same.
  "was": []}
 ```
 
-`type` is `entry`, `shared` or `style`; `as` is `sublevel`, `includes` (a style in a style), `uses` (an entry in a style, or an entry that a field refers to) or `from`. A shared entry has the id `voice/shared/tired`, a style `style/ada`; reviews and findings spell them the same way. `digest` is the hash of the node as it resolves; `was` holds earlier names. A node that is gone is not in the list.
+`type` is `entry`, `shared` or `style`; `as` is `sublevel`, `includes` (a style in a style), `uses` (an entry in a style, or an entry that a field refers to) or `from`. A shared entry has the id `voice/shared/tired`, a style `style/ada`; reviews and findings spell them the same way. `digest` is the hash of the node as it resolves; `was` holds earlier names. A node that is gone is not in the list; `cai` keeps its record.

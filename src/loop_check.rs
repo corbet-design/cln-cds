@@ -95,10 +95,16 @@ pub struct TrialsReport {
     pub candidates: usize,
 }
 
-struct ParsedCheck {
-    field: String,
-    who: CheckWho,
-    tool: Option<String>,
+/// One `[[check]]` of a check file, as written; `cds checks` hands it on.
+pub(crate) struct ParsedCheck {
+    pub field: String,
+    pub who: CheckWho,
+    pub how: String,
+    pub measure: Option<String>,
+    pub ask: Option<String>,
+    pub tool: Option<String>,
+    pub kept: String,
+    pub reason: Option<String>,
 }
 
 /// Checks `cdsq` (`checks/<category>.toml` and `findings/`), and against `--pieces` if given.
@@ -272,7 +278,7 @@ pub fn check_cdsq(dir: &Path, pieces: Option<&Path>) -> Result<ChecksReport> {
     })
 }
 
-fn parse_checks_file(
+pub(crate) fn parse_checks_file(
     where_str: &str,
     expected_category: &str,
     source: &str,
@@ -338,18 +344,27 @@ fn parse_checks_file(
                 CheckWho::Person
             }
         };
-        let _how = need_str(&ctx, c, "how", faults);
-        let _kept = need_str(&ctx, c, "kept", faults);
+        let how = need_str(&ctx, c, "how", faults);
+        let kept = need_str(&ctx, c, "kept", faults);
         let measure = opt_str(&ctx, c, "measure", faults);
         if who == CheckWho::Code && measure.is_none() {
             faults.push(format!("{ctx}: measure: required when who = \"code\""));
         } else if who != CheckWho::Code && measure.is_some() {
             faults.push(format!("{ctx}: measure: only allowed with who = \"code\""));
         }
-        let _ask = opt_str(&ctx, c, "ask", faults);
+        let ask = opt_str(&ctx, c, "ask", faults);
         let tool = opt_allow_empty_str(&ctx, c, "tool", faults);
-        let _reason = opt_allow_empty_str(&ctx, c, "reason", faults);
-        out.push(ParsedCheck { field, who, tool });
+        let reason = opt_allow_empty_str(&ctx, c, "reason", faults);
+        out.push(ParsedCheck {
+            field,
+            who,
+            how,
+            measure,
+            ask,
+            tool,
+            kept,
+            reason,
+        });
     }
     out
 }
@@ -718,6 +733,52 @@ const REVIEW_KEYS: [&str; 10] = [
     "remark",
 ];
 const REMARK_KEYS: [&str; 3] = ["candidate", "field", "note"];
+/// What a review may carry besides: the person's exact words, and what was put before them blind
+/// (`cdsr/guide.md`). A review written before these existed stays valid, so they are never required;
+/// the template shows them all.
+const REVIEW_EXTRA: [&str; 2] = ["said", "offer"];
+const REMARK_EXTRA: [&str; 1] = ["said"];
+const OFFER_KEYS: [&str; 3] = ["label", "media", "line"];
+
+fn check_opt_str(where_str: &str, table: &toml::Table, key: &str, faults: &mut Vec<String>) {
+    if table.get(key).is_some_and(|v| !v.is_str()) {
+        faults.push(format!("{where_str}: {key}: must be a string"));
+    }
+}
+
+/// Checks `[[offer]]` and returns the letters that were put before the person.
+fn check_offers(
+    where_str: &str,
+    table: &toml::Table,
+    has_trial: bool,
+    faults: &mut Vec<String>,
+) -> Vec<String> {
+    let offers = opt_table_list(where_str, table, "offer", faults);
+    if !offers.is_empty() && !has_trial {
+        faults.push(format!(
+            "{where_str}: offer: a direct correction (trial empty) offers nothing; leave it out"
+        ));
+    }
+    let mut labels: Vec<String> = Vec::new();
+    for (idx, offer) in offers.into_iter().enumerate() {
+        let ctx = format!("{where_str}: offer[{idx}]");
+        check_allowed(&ctx, offer, &OFFER_KEYS, faults);
+        let label = need_str(&ctx, offer, "label", faults);
+        if !label.is_empty() {
+            if !is_candidate_letter(&label) {
+                faults.push(format!(
+                    "{ctx}: label: {label:?} must be a single lowercase letter"
+                ));
+            } else if labels.contains(&label) {
+                faults.push(format!("{ctx}: label: {label:?} is offered twice"));
+            }
+        }
+        labels.push(label);
+        need_str(&ctx, offer, "line", faults);
+        check_opt_str(&ctx, offer, "media", faults);
+    }
+    labels
+}
 
 fn check_review_template(source: &str, faults: &mut Vec<String>) {
     let table: toml::Table = match source.parse() {
@@ -729,27 +790,32 @@ fn check_review_template(source: &str, faults: &mut Vec<String>) {
         }
     };
     need_contract("template.toml", &table, faults);
-    check_allowed("template.toml", &table, &REVIEW_KEYS, faults);
-    for key in REVIEW_KEYS {
+    let known: Vec<&str> = REVIEW_KEYS.into_iter().chain(REVIEW_EXTRA).collect();
+    check_allowed("template.toml", &table, &known, faults);
+    for key in known {
         if !table.contains_key(key) {
             faults.push(format!("template.toml: {key}: missing"));
-        } else if !matches!(key, "contract" | "remark") && !table[key].is_str() {
+        } else if !matches!(key, "contract" | "remark" | "offer") && !table[key].is_str() {
             faults.push(format!("template.toml: {key}: must be a string"));
         }
     }
-    let remarks = opt_table_list("template.toml", &table, "remark", faults);
-    if remarks.len() != 1 {
-        faults.push("template.toml: remark: must contain one [[remark]] table".to_owned());
-        return;
-    }
-    check_allowed("template.toml: remark[0]", remarks[0], &REMARK_KEYS, faults);
-    for key in REMARK_KEYS {
-        match remarks[0].get(key) {
-            None => faults.push(format!("template.toml: remark[0]: {key}: missing")),
-            Some(v) if !v.is_str() => {
-                faults.push(format!("template.toml: remark[0]: {key}: must be a string"))
+    let remark_keys: Vec<&str> = REMARK_KEYS.into_iter().chain(REMARK_EXTRA).collect();
+    for (part, keys) in [("remark", &remark_keys[..]), ("offer", &OFFER_KEYS[..])] {
+        let list = opt_table_list("template.toml", &table, part, faults);
+        let [shown] = list[..] else {
+            faults.push(format!(
+                "template.toml: {part}: must contain one [[{part}]] table"
+            ));
+            continue;
+        };
+        let ctx = format!("template.toml: {part}[0]");
+        check_allowed(&ctx, shown, keys, faults);
+        for key in keys {
+            match shown.get(*key) {
+                None => faults.push(format!("{ctx}: {key}: missing")),
+                Some(v) if !v.is_str() => faults.push(format!("{ctx}: {key}: must be a string")),
+                _ => {}
             }
-            _ => {}
         }
     }
 }
@@ -771,7 +837,9 @@ fn parse_review_file(
             return None;
         }
     };
-    check_allowed(where_str, &table, &REVIEW_KEYS, faults);
+    let known: Vec<&str> = REVIEW_KEYS.into_iter().chain(REVIEW_EXTRA).collect();
+    check_allowed(where_str, &table, &known, faults);
+    check_opt_str(where_str, &table, "said", faults);
     need_contract(where_str, &table, faults);
     let category = need_plain_name(where_str, &table, "category", faults);
     if !category.is_empty() && category != expected_category {
@@ -937,6 +1005,13 @@ fn parse_review_file(
         None
     };
 
+    let offered = check_offers(where_str, &table, has_trial, faults);
+    if !offered.is_empty() && !chosen.is_empty() && !offered.contains(&chosen) {
+        faults.push(format!(
+            "{where_str}: chosen: {chosen:?} was not among the offered candidates"
+        ));
+    }
+
     let remarks = opt_table_list(where_str, &table, "remark", faults);
     if decision == "again" && remarks.is_empty() {
         faults.push(format!(
@@ -950,7 +1025,9 @@ fn parse_review_file(
             .map(str::to_owned)
             .unwrap_or_else(|| format!("remark[{idx}]"));
         let ctx = format!("{where_str}: remark {label}");
-        check_allowed(&ctx, r, &REMARK_KEYS, faults);
+        let known: Vec<&str> = REMARK_KEYS.into_iter().chain(REMARK_EXTRA).collect();
+        check_allowed(&ctx, r, &known, faults);
+        check_opt_str(&ctx, r, "said", faults);
         match r.get("candidate") {
             None => faults.push(format!("{ctx}: candidate: missing")),
             Some(toml::Value::String(s)) => {

@@ -1,5 +1,7 @@
 # What cds is
 
+The reasons for it stand in the family's yard, `cdsy`.
+
 ## The idea
 
 A person can remember "Ada". Nobody can remember a list of a hundred settings, or type it out each time. `cds` is the shared vocabulary between the two: a person says one name, and an agent looks up everything the name stands for.
@@ -30,8 +32,8 @@ Fields, words and examples, in any mix. Sometimes the best way to describe somet
 | Part | Says | Lives in |
 |---|---|---|
 | style, entry | how it should be | `cds*` |
-| model profile | how a model wants to be prompted | model profiles |
-| generator | how the work is done: a skill and as much code as possible | generator packages |
+| model profile | how a model wants to be prompted | `cai` |
+| generator | how the work is done: a skill and as much code as possible | `cgs*` |
 | order | what is wanted this once | the order |
 
 An LLM runs the generator. It gets the entry, the model profile and the skill, and works from them. The three are described separately, so their number adds up and does not multiply. Which engine or recording makes a voice is the generator's answer and is not part of the description of the voice.
