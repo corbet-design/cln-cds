@@ -7,6 +7,7 @@
 //! | [`loop_check`] | checks (`cdsq`) and reviews (`cdsr`) of the improvement loop |
 //! | [`styles`] | the style catalogue, `styles/<style>.toml` |
 //! | [`door`] | what a generator asks: which design applies to a request |
+//! | [`files`] | what descriptions hold as files: an entry's logos, the shelf of fonts |
 //! | [`checks`] | what a finished work is checked against, with what was wanted |
 //! | [`layers`] | the stack: own design, the client's, a campaign, the document |
 //! | [`loading`] | the loading declaration of `cdsa` and its `LOADING.md` |
@@ -19,6 +20,7 @@
 
 pub mod checks;
 pub mod door;
+pub mod files;
 mod git;
 pub mod layers;
 pub mod layout;

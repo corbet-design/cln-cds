@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - The two draft styles are gone; the catalogue starts empty. A style comes into being only when it is named.
+- Descriptions can hold files: an entry's `files/` where its form says `[files]`, and fonts on shelves (`fonts/<family>/`) for fields marked `shelf = "fonts"`. The door answers `files`, `fonts` and `fontsWithoutFile`, and `cds door --files <dir>` puts the files there (`docs/LAYOUT.md`).
+- A client's or campaign's folder with only `entries/`, `fonts/` or both is accepted, without `rules/`, `context/` and `exemplars/`.
+- `cds check` now refuses what only the check scripts of the design repositories did: missing pages of `cdsq`, `cdsr` and `cdse`; in `cdsq` a file without a check, a question where none belongs or none where one does, an unknown reason, a finding without `leads_to`, and with `--pieces` a field without its check or checks out of the form's order; in `cdsr` `examples` as a sublevel, an offer over two lines and a remark on a letter not offered; in `cdse` a writer named in `brief.md`; and older `rules/` of a category that are no TOML.
+- A lookup passes over keys and folders that only a later version knows, and says so in one line; `cds check` still refuses them.
 
 ## 0.3.0
 

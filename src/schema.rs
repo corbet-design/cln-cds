@@ -3,6 +3,7 @@
 
 use crate::checks::Checklist;
 use crate::door::Bundle;
+use crate::files::FontToml;
 use crate::layout::{EntryToml, ExampleToml, Form, Usual};
 use crate::loading::Loading;
 use crate::styles::Style;
@@ -24,6 +25,7 @@ pub fn all() -> Vec<(&'static str, String)> {
             "example.schema.json",
             text(schemars::schema_for!(ExampleToml)),
         ),
+        ("font.schema.json", text(schemars::schema_for!(FontToml))),
         ("form.schema.json", text(schemars::schema_for!(Form))),
         ("loading.schema.json", text(schemars::schema_for!(Loading))),
         ("style.schema.json", text(schemars::schema_for!(Style))),

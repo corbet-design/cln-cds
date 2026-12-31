@@ -4,6 +4,7 @@
 mod chain;
 mod checks;
 mod door;
+mod files;
 mod fixtures;
 mod layers;
 mod layout;

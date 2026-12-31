@@ -162,6 +162,17 @@ fn find(dir: &Path, name: &str) -> Result<Option<String>> {
     }
 }
 
+/// The folder git keeps a repository's data in, where Git LFS keeps its files.
+pub(crate) fn common_dir(dir: &Path) -> Result<PathBuf> {
+    let raw = output(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    Ok(PathBuf::from(
+        String::from_utf8_lossy(&raw).trim_end_matches('\n'),
+    ))
+}
+
 /// Returns `true` when `commit` exists in the repo at `dir` and its tree holds `path`.
 pub(crate) fn commit_has_path(dir: &Path, commit: &str, path: &str) -> Result<bool> {
     let spec = format!("{commit}^{{commit}}");
@@ -208,6 +219,11 @@ fn folder(dir: &Path) -> Result<()> {
 }
 
 impl Checkout {
+    /// The folder that was opened.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// Opens `dir`, which must itself be the top of a git checkout.
     pub fn open(dir: &Path) -> Result<Checkout> {
         folder(dir)?;

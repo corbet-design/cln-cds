@@ -113,7 +113,7 @@ check = "model"
 fn cds_check_on_cdsq_validates_checks_description_and_findings() {
     let pieces = voice_pieces("loop-cdsq-pieces");
     let cdsq = scratch("loop-cdsq");
-    write(&cdsq, "README.md", "# cdsq\n");
+    quality_root(&cdsq);
     write(
         &cdsq,
         "checks/voice.toml",
@@ -127,7 +127,7 @@ who = "person"
 how = "Read traits."
 ask = "Fit character?"
 kept = "True."
-reason = "essence"
+reason = "off_style"
 
 [[check]]
 field = "signature"
@@ -135,7 +135,7 @@ who = "person"
 how = "Read signature."
 ask = "Distinctive?"
 kept = "True."
-reason = "essence"
+reason = "off_style"
 
 [[check]]
 field = "never"
@@ -143,7 +143,7 @@ who = "person"
 how = "Check exclusions."
 ask = "None broken?"
 kept = "Clean."
-reason = "essence"
+reason = "off_style"
 
 [[check]]
 field = "pace"
@@ -178,7 +178,7 @@ how = "Run cds check."
 measure = "layout.valid"
 tool = "cds check"
 kept = "Exits 0."
-reason = "layout"
+reason = "format"
 "#,
     );
     write(
@@ -216,20 +216,36 @@ leads_to = "voice/ada-2"
 "#,
     );
 
-    let out = cds(args![
-        "check",
-        cdsq.to_str().unwrap(),
-        "--pieces",
-        pieces.to_str().unwrap(),
-    ]);
+    let run = || {
+        cds(args![
+            "check",
+            cdsq.to_str().unwrap(),
+            "--pieces",
+            pieces.to_str().unwrap(),
+        ])
+    };
+    // `warmth` has no check yet.
+    let why = refusal(&run()).reason;
+    assert!(
+        why.ends_with("checks/voice.toml: no check for warmth"),
+        "{why}"
+    );
+    let checks = std::fs::read_to_string(cdsq.join("checks/voice.toml")).unwrap();
+    write(
+        &cdsq,
+        "checks/voice.toml",
+        format!(
+            "{checks}\n[[check]]\nfield = \"warmth\"\nwho = \"model\"\nhow = \"Listen.\"\n\
+             ask = \"Is it warm?\"\nkept = \"Warm.\"\n"
+        ),
+    );
+
+    let out = run();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let report: ChecksReport = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report.checks, 6);
+    assert_eq!(report.checks, 7);
     assert_eq!(report.findings, 2);
-    // `warmth` has no check in checks/voice.toml.
-    assert_eq!(report.missing_checks.len(), 1);
-    assert_eq!(report.missing_checks[0].category, "voice");
-    assert_eq!(report.missing_checks[0].field, "warmth");
+    assert!(report.missing_checks.is_empty());
     // `pace` has tool = "".
     assert_eq!(report.without_tool.len(), 1);
     assert_eq!(report.without_tool[0].category, "voice");
@@ -322,7 +338,7 @@ leads_to = ""
 
     // A repository with only findings/ (no checks/) still dispatches to check_cdsq.
     let only_findings = scratch("loop-cdsq-findings-only");
-    write(&only_findings, "README.md", "# cdsq\n");
+    quality_root(&only_findings);
     write(
         &only_findings,
         "findings/voice/ada/2025-01-15-open.toml",
@@ -351,7 +367,7 @@ leads_to = ""
 fn cds_check_on_cdsr_validates_gate_reviews_and_trials() {
     let pieces = voice_pieces("loop-cdsr-pieces");
     let cdsr = scratch("loop-cdsr");
-    write(&cdsr, "README.md", "# cdsr\n");
+    reviews_root(&cdsr);
     write(
         &cdsr,
         "reviews/voice/ada/2025-01-15-film.toml",
@@ -416,7 +432,7 @@ note = "Slow down slightly."
     ]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     std::fs::create_dir_all(pieces.join("cdsr/reviews/voice/ada")).unwrap();
-    write(&pieces.join("cdsr"), "README.md", "# cdsr\n");
+    reviews_root(&pieces.join("cdsr"));
     write(
         &pieces.join("cdsr"),
         "reviews/voice/ada/2025-01-15-film.toml",
@@ -538,7 +554,7 @@ fn cds_check_passes_on_sibling_cdsq_and_cdsr() {
 fn cds_check_on_cdse_validates_trials_made_learned_candidates_and_blindness() {
     let pieces = voice_pieces("loop-cdse-pieces");
     let cdse = pieces.join("cdse");
-    write(&cdse, "README.md", "# cdse\n");
+    experiments_root(&cdse);
     write(&cdse, "guide.md", "# How trials work\n");
     write(&cdse, "trials/README.md", "# Trials\n");
 
@@ -637,7 +653,7 @@ from = ""
 fn cds_check_on_cdsr_allows_direct_correction_and_rejects_non_person_by() {
     let pieces = voice_pieces("loop-cdsr-direct");
     let cdsr = scratch("loop-cdsr-direct-repo");
-    write(&cdsr, "README.md", "# cdsr\n");
+    reviews_root(&cdsr);
 
     // Valid direct live-entry correction review (trial = "", chosen = "", candidate = "").
     write(
@@ -732,7 +748,7 @@ fn cds_check_refuses_broken_review_and_broken_category_under_pieces() {
     let pieces = voice_pieces("loop-broken-pieces");
     let cdsv = pieces.join("cdsv");
     let cdsr = pieces.join("cdsr");
-    write(&cdsr, "README.md", "# cdsr\n");
+    reviews_root(&cdsr);
     write(
         &cdsr,
         "reviews/voice/ada/2025-01-15-broken.toml",
@@ -796,7 +812,7 @@ about = "Valid."
 fn cds_check_pieces_runs_family_report_with_shared_and_strict_blindness() {
     let pieces = voice_pieces("loop-family-report");
     let cdse = pieces.join("cdse");
-    write(&cdse, "README.md", "# cdse\n");
+    experiments_root(&cdse);
     write(&cdse, "guide.md", "# Trials\n");
     write(&cdse, "trials/README.md", "# Trials\n");
 
@@ -833,7 +849,7 @@ fn cds_check_pieces_runs_family_report_with_shared_and_strict_blindness() {
     );
 
     let cdsr = pieces.join("cdsr");
-    write(&cdsr, "README.md", "# cdsr\n");
+    reviews_root(&cdsr);
     write(
         &cdsr,
         "reviews/voice/ada/2025-01-15-ok.toml",
@@ -851,7 +867,7 @@ about = "Good."
     );
 
     let cdsq = pieces.join("cdsq");
-    write(&cdsq, "README.md", "# cdsq\n");
+    quality_root(&cdsq);
     write(
         &cdsq,
         "checks/voice.toml",
@@ -1037,28 +1053,8 @@ about = "Good."
 fn cds_check_takes_the_persons_words_and_the_blind_offer() {
     let pieces = voice_pieces("loop-offer-pieces");
     let cdsr = scratch("loop-words");
-    write(&cdsr, "README.md", "# cdsr\n");
-    let template = r#"
-contract = 1
-category = ""
-entry = ""
-trial = ""
-commit = ""
-chosen = ""
-decision = ""
-by = ""
-said = ""
-about = ""
-[[offer]]
-label = ""
-media = ""
-line = ""
-[[remark]]
-candidate = ""
-said = ""
-field = ""
-note = ""
-"#;
+    reviews_root(&cdsr);
+    let template = REVIEW_TEMPLATE;
     let review = |chosen: &str, second: &str, said: &str| {
         format!(
             r#"
@@ -1137,4 +1133,118 @@ note = "Hurried."
         let said = ours(&check(template, &review)).unwrap_or_default();
         assert!(said.contains(why), "{why}: {said}");
     }
+}
+
+/// What the check scripts of the design repositories held and `cds check` did not.
+#[test]
+fn check_refuses_what_the_repositories_own_scripts_refused() {
+    let refused = |dir: &Path, expected: &[&str]| {
+        let why = refusal(&cds(args!["check", dir.to_str().unwrap()])).reason;
+        for said in expected {
+            assert!(why.contains(said), "{said}: {why}");
+        }
+    };
+
+    let cdsq = scratch("loop-gaps-cdsq");
+    quality_root(&cdsq);
+    std::fs::remove_file(cdsq.join("tracing.md")).unwrap();
+    write(
+        &cdsq,
+        "checks/page.toml",
+        "contract = 1\ncategory = \"page\"\n",
+    );
+    write(
+        &cdsq,
+        "checks/voice.toml",
+        "contract = 1\ncategory = \"voice\"\n\n\
+         [[check]]\nfield = \"pace\"\nwho = \"code\"\nhow = \"h\"\nkept = \"k\"\n\
+         measure = \"speech.pace\"\nask = \"Well?\"\n\n\
+         [[check]]\nfield = \"mood\"\nwho = \"model\"\nhow = \"h\"\nkept = \"k\"\n\
+         reason = \"gloomy\"\n",
+    );
+    write(
+        &cdsq,
+        "findings/voice/ada/2026-01-15-open.toml",
+        "contract = 1\ncategory = \"voice\"\nentry = \"ada\"\n\
+         commit = \"1111111111111111111111111111111111111111\"\nworks = [\"w\"]\n\
+         field = \"pace\"\nseen = \"s\"\nlink = \"entry\"\nsure = \"guess\"\nwhy = \"w\"\n",
+    );
+    refused(
+        &cdsq,
+        &[
+            "tracing.md: missing",
+            "checks/page.toml: must hold at least one [[check]]",
+            "check pace: ask: only for a person or model check",
+            "check mood: ask: a person or model check needs one",
+            "check mood: reason: unknown reason \"gloomy\"",
+            "leads_to: missing",
+        ],
+    );
+
+    let cdsr = scratch("loop-gaps-cdsr");
+    reviews_root(&cdsr);
+    std::fs::remove_file(cdsr.join("guide.md")).unwrap();
+    write(
+        &cdsr,
+        "reviews/voice/ada/examples/2026-01-15-one.toml",
+        "contract = 1\ncategory = \"voice\"\nentry = \"ada/examples\"\ntrial = \"voice/ada\"\n\
+         commit = \"1111111111111111111111111111111111111111\"\nchosen = \"a\"\n\
+         decision = \"graduate\"\nby = \"person\"\nabout = \"a\"\n\n\
+         [[offer]]\nlabel = \"a\"\nline = \"\"\"one\ntwo\"\"\"\n\n\
+         [[remark]]\ncandidate = \"c\"\nfield = \"whole\"\nnote = \"n\"\n",
+    );
+    refused(
+        &cdsr,
+        &[
+            "guide.md: missing",
+            "examples is no sublevel",
+            "offer[0]: line: must be one line",
+            "candidate: \"c\" was not among the offered candidates",
+        ],
+    );
+
+    let cdse = scratch("loop-gaps-cdse");
+    experiments_root(&cdse);
+    std::fs::remove_file(cdse.join("studies/README.md")).unwrap();
+    let trial = "trials/voice/ada";
+    write(&cdse, &format!("{trial}/brief.md"), "As Somebody had it.\n");
+    write(&cdse, &format!("{trial}/learned.md"), "One.\nTwo.\n");
+    write(
+        &cdse,
+        &format!("{trial}/made.toml"),
+        "contract = 1\n[[candidate]]\nid = \"a\"\nrequest = \"\"\nby = \"Somebody\"\nfrom = \"\"\n",
+    );
+    write(
+        &cdse,
+        &format!("{trial}/candidates/a/entry.toml"),
+        "contract = 1\nabout = \"A.\"\nclear = [\"No Field\"]\n",
+    );
+    write(
+        &cdse,
+        &format!("{trial}/candidates/a/examples/one/example.toml"),
+        "contract = 1\nshows = [\"No Field\"]\nnote = \"n\"\n",
+    );
+    refused(
+        &cdse,
+        &[
+            "studies/README.md: missing",
+            "brief.md: writer \"Somebody\" of a candidate is named",
+            "clear: \"No Field\" is not a field name",
+            "shows: \"No Field\" is not a field name",
+        ],
+    );
+}
+
+#[test]
+fn check_reads_the_older_rules_of_a_category() {
+    let pieces = voice_pieces("loop-old-rules");
+    let voice = pieces.join("cdsv");
+    write(&voice, "rules/looks/plain.toml", "[card]\nmargin = 1\n");
+    cds::layout::check(&voice).unwrap();
+    write(&voice, "rules/looks/broken.toml", "[card\n");
+    let why = cds::layout::check(&voice).unwrap_err().to_string();
+    assert!(
+        why.contains("rules/looks/broken.toml: not valid TOML"),
+        "{why}"
+    );
 }

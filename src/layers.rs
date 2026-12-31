@@ -7,6 +7,7 @@
 //! * The merged result is never written anywhere, so removing a layer restores
 //!   what lies below.
 
+use crate::files::{self, Family};
 use crate::git::Checkout;
 use crate::shape::{self, Exemplar, Part, Rules, Text};
 use crate::{Refusal, Result, layout, tree};
@@ -95,6 +96,9 @@ pub(crate) struct Read {
     pub rules: Rules,
     /// The `entries/` of a client or campaign folder; read by the forms of the categories.
     pub entries: Option<tree::Scan>,
+    /// The `fonts/` of such a folder, and where the folder is.
+    pub shelf: Vec<Family>,
+    pub dir: PathBuf,
 }
 
 impl Read {
@@ -194,13 +198,28 @@ fn folder(kind: Kind, dir: &Path, style: Option<&str>) -> Result<Read> {
     let checkout = Checkout::open_folder(dir)?;
     let source = checkout.repository()?;
     let asked = style.map(|s| format!("styles/{s}/"));
-    let tree = tree::from_commit(&checkout, |path| {
-        !path.starts_with("styles/") || asked.as_ref().is_some_and(|a| path.starts_with(a))
-    })?;
-    let (piece, faults) = shape::parse(&tree);
-    shape::refuse(&source, faults)?;
-    let part = part_for(piece, style);
     let entries = tree::from_commit_parts(&checkout, &["entries"], |_| true)?;
+    let shelf = files::read_shelf(&checkout)?;
+    let mut held = Vec::new();
+    for name in shape::PIECE_FOLDERS
+        .into_iter()
+        .chain(["entries", files::SHELF])
+    {
+        if !checkout.list(&[name])?.is_empty() {
+            held.push(name);
+        }
+    }
+    let piece = if shape::only_described(|name| held.contains(&name)) {
+        shape::Piece::default()
+    } else {
+        let tree = tree::from_commit(&checkout, |path| {
+            !path.starts_with("styles/") || asked.as_ref().is_some_and(|a| path.starts_with(a))
+        })?;
+        let (piece, faults) = shape::parse(&tree);
+        shape::refuse(&source, faults)?;
+        piece
+    };
+    let part = part_for(piece, style);
     Ok(Read {
         layer: Layer {
             kind,
@@ -214,27 +233,29 @@ fn folder(kind: Kind, dir: &Path, style: Option<&str>) -> Result<Read> {
         },
         rules: part.rules,
         entries: Some(entries),
+        shelf,
+        dir: dir.to_owned(),
     })
 }
 
-/// Checks the `entries/` of a client's or campaign's folder as it is on disk now, by the forms of
-/// the categories in `pieces`.
+/// Checks the `fonts/` and `entries/` of a client's or campaign's folder as they are on disk now,
+/// the entries by the forms of the categories in `pieces`.
 pub fn check_entries(dir: &Path, pieces: Option<&Path>) -> Result<()> {
-    let scan = tree::from_folder_parts(dir, &["entries"])?;
-    let named = layout::direct_child_dirs(&scan, "entries/");
-    if named.is_empty() {
-        return Ok(());
-    }
-    let pieces = pieces.ok_or_else(|| {
-        Refusal::invalid(format!(
-            "{}: entries/ is checked by the forms of the categories; name their folder with --pieces",
-            dir.display()
-        ))
-    })?;
+    let scan = tree::from_folder_parts(dir, &["entries", files::SHELF])?;
     let mut faults = Vec::new();
-    for category in named {
-        let form = layout::read_folder(&layout::find_category_dir(pieces, &category)?)?.form;
-        faults.extend(layout::parse_above(&scan, &form).1);
+    files::parse_shelf(&scan, &mut faults);
+    let named = layout::direct_child_dirs(&scan, "entries/");
+    if !named.is_empty() {
+        let pieces = pieces.ok_or_else(|| {
+            Refusal::invalid(format!(
+                "{}: entries/ is checked by the forms of the categories; name their folder with --pieces",
+                dir.display()
+            ))
+        })?;
+        for category in named {
+            let form = layout::read_folder(&layout::find_category_dir(pieces, &category)?)?.form;
+            faults.extend(layout::parse_above(&scan, &form).1);
+        }
     }
     if faults.is_empty() {
         Ok(())
@@ -290,6 +311,8 @@ fn file(kind: Kind, path: &Path) -> Result<Read> {
         },
         rules,
         entries: None,
+        shelf: Vec::new(),
+        dir: PathBuf::new(),
     })
 }
 

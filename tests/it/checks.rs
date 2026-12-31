@@ -59,9 +59,14 @@ fn check(field: &str, who: &str, more: &str) -> String {
     } else {
         String::new()
     };
+    let ask = if who != "code" && !more.contains("ask") {
+        "ask = \"Is it so?\"\n"
+    } else {
+        ""
+    };
     format!(
         "\n[[check]]\nfield = \"{field}\"\nwho = \"{who}\"\nhow = \"Do {field}.\"\n\
-         kept = \"Kept {field}.\"\n{measure}{more}"
+         kept = \"Kept {field}.\"\n{measure}{ask}{more}"
     )
 }
 
@@ -167,7 +172,15 @@ fn checked_world(name: &str) -> PathBuf {
     );
     commit(&outline);
 
-    write(&pieces.join("cdsq"), "README.md", "# cdsq\n");
+    for name in [
+        "README.md",
+        "guide.md",
+        "tracing.md",
+        "checks/README.md",
+        "findings/README.md",
+    ] {
+        write(&pieces.join("cdsq"), name, "# cdsq\n");
+    }
     check_file(
         &pieces,
         "web",
@@ -495,7 +508,7 @@ fn a_faulty_check_file_is_refused_in_the_words_of_check() {
     commit(&quality);
     assert!(run(&pieces, &[]).status.success());
 
-    check_file(&pieces, "page", &[]);
+    check_file(&pieces, "page", &[check("whole", "person", "")]);
     check_file(
         &pieces,
         "web",

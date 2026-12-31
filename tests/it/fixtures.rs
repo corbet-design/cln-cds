@@ -63,6 +63,60 @@ pub fn commit(dir: &Path) -> String {
     git(dir, &["rev-parse", "HEAD"])
 }
 
+/// What a quality repository holds besides its checks and findings.
+pub fn quality_root(dir: &Path) {
+    for name in [
+        "README.md",
+        "guide.md",
+        "tracing.md",
+        "checks/README.md",
+        "findings/README.md",
+    ] {
+        write(dir, name, "# cdsq\n");
+    }
+}
+
+/// What a reviews repository holds besides its reviews.
+pub fn reviews_root(dir: &Path) {
+    write(dir, "README.md", "# cdsr\n");
+    write(dir, "guide.md", "# Reviews\n");
+    write(dir, "template.toml", REVIEW_TEMPLATE);
+}
+
+/// What an experiments repository holds besides its trials.
+pub fn experiments_root(dir: &Path) {
+    for name in [
+        "README.md",
+        "guide.md",
+        "trials/README.md",
+        "studies/README.md",
+    ] {
+        write(dir, name, "# cdse\n");
+    }
+}
+
+pub const REVIEW_TEMPLATE: &str = r#"
+contract = 1
+category = ""
+entry = ""
+trial = ""
+commit = ""
+chosen = ""
+decision = ""
+by = ""
+said = ""
+about = ""
+[[offer]]
+label = ""
+media = ""
+line = ""
+[[remark]]
+candidate = ""
+said = ""
+field = ""
+note = ""
+"#;
+
 /// A still empty piece.
 pub fn empty_piece(root: &Path) {
     write(root, "README.md", "# a piece\n");

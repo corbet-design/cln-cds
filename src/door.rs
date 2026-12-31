@@ -6,6 +6,7 @@
 //! what it was made from. A client's design, a campaign and the document are
 //! laid on top ([`crate::layers`]).
 
+use crate::files::{self, EntryFile, Font, Shelved, WithoutFile};
 use crate::git::Checkout;
 use crate::layers::{self, Above, Kind, Layer, Origin, Stack};
 use crate::layout::{
@@ -19,6 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 
 /// What was asked.
@@ -89,6 +91,9 @@ pub struct LoadedEntry {
     pub parts: Vec<ResolvedPart>,
     pub words: Vec<ShowWords>,
     pub examples: Vec<ShowExample>,
+    /// What the entry keeps in `files/`: a brand's logo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<EntryFile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub references: BTreeMap<String, LoadedEntry>,
 }
@@ -120,6 +125,12 @@ pub struct Bundle {
     /// What of it differs on a dark ground.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub usual_dark: layout::Values,
+    /// The fonts that the faces of the design name, chosen or usual.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<Font>,
+    /// Families that are named and that no shelf holds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts_without_file: Vec<WithoutFile>,
 }
 
 /// Answers a query from the checkouts in `pieces`.
@@ -134,6 +145,21 @@ pub fn ask_with_entries(
     above: &Above,
     cli_entries: &BTreeMap<String, String>,
 ) -> Result<Bundle> {
+    ask_with_files(pieces, query, above, cli_entries, None)
+}
+
+/// Like [`ask_with_entries`], and with `files_to` also puts the files of the design there: those
+/// of the entries in `files/<category>/`, the fonts and their licences in `fonts/<folder>/`.
+pub fn ask_with_files(
+    pieces: &Path,
+    query: Query,
+    above: &Above,
+    cli_entries: &BTreeMap<String, String>,
+    files_to: Option<&Path>,
+) -> Result<Bundle> {
+    if let Some(dir) = files_to {
+        files::want_empty(dir)?;
+    }
     if !is_name(&query.kind) {
         return Err(Refusal::invalid(format!("{:?} is not a kind", query.kind)));
     }
@@ -250,6 +276,15 @@ pub fn ask_with_entries(
     }
     let uppers = above.read(asked)?;
     let entries = resolve_entries(pieces, &wanted_entries, &uppers)?;
+    // The highest layer's shelf counts first.
+    let mut shelves: Vec<Shelved> = Vec::new();
+    for upper in uppers.iter().rev() {
+        shelves.extend(upper.shelf.iter().map(|family| Shelved {
+            level: upper.level(),
+            repository: upper.dir.clone(),
+            family: family.clone(),
+        }));
+    }
     for upper in uppers {
         stack.lay(
             &upper.rules,
@@ -270,6 +305,44 @@ pub fn ask_with_entries(
     for wants in of_kinds.of(&query.kind) {
         lay(&mut usual_values, wants);
     }
+    let usual_dark = usual(
+        usuals
+            .iter()
+            .map(|(medium, own, u)| (*medium, own, &u.dark)),
+    );
+
+    let described = described(&entries);
+    let checkouts = if described.is_empty() && usual_values.is_empty() {
+        BTreeMap::new()
+    } else {
+        layout::category_checkouts(pieces)?
+    };
+    let faces = files::wanted(&checkouts, &described, &usual_values)?;
+    if !faces.is_empty() {
+        shelves.extend(own_shelves(&checkouts)?);
+    }
+    let (fonts, fonts_without_file) = files::resolve(&faces, &shelves);
+    if let Some(dir) = files_to {
+        // Every repository an entry's files can have been read from.
+        let mut others = Vec::new();
+        let trials = pieces.join(layout::TRIALS_PIECE);
+        if trials.join(".git").exists() {
+            others.push(Checkout::open(&trials)?);
+        }
+        for folder in [&above.client, &above.campaign].into_iter().flatten() {
+            if folder.is_dir() {
+                others.push(Checkout::open_folder(folder)?);
+            }
+        }
+        let repositories: Vec<&Checkout> = checkouts
+            .values()
+            .map(|(_, checkout)| checkout)
+            .chain(&others)
+            .collect();
+        files::put(dir, &described, &repositories, &fonts, &shelves)?;
+    }
+    drop(described);
+
     Ok(Bundle {
         contract: CONTRACT,
         query,
@@ -284,12 +357,63 @@ pub fn ask_with_entries(
         provenance,
         entries,
         usual: usual_values,
-        usual_dark: usual(
-            usuals
-                .iter()
-                .map(|(medium, own, u)| (*medium, own, &u.dark)),
-        ),
+        usual_dark,
+        fonts,
+        fonts_without_file,
     })
+}
+
+/// The shelves of the category repositories. Between them a family is held once.
+fn own_shelves(checkouts: &BTreeMap<String, (String, Checkout)>) -> Result<Vec<Shelved>> {
+    let mut out: Vec<Shelved> = Vec::new();
+    for (piece, checkout) in checkouts.values() {
+        for family in files::read_shelf(checkout)? {
+            let name = &family.font.family;
+            if let Some(other) = out.iter().find(|s| s.family.font.family == *name) {
+                return Err(Refusal::conflict(format!(
+                    "the font family {name:?} is held by {} and by {piece}/{}",
+                    other.level.trim_start_matches("own/"),
+                    family.path
+                )));
+            }
+            out.push(Shelved {
+                level: format!("own/{piece}"),
+                repository: checkout.dir().to_owned(),
+                family,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The description that counts in each category: the door's own entry, else the one another entry
+/// refers to. A page that names a look takes that look's colours and fonts from there. As
+/// generators read a design, an entry of the door's takes the place of one referred to, and the
+/// nearer reference that of one further off.
+pub(crate) fn described(entries: &BTreeMap<String, LoadedEntry>) -> BTreeMap<&str, &LoadedEntry> {
+    let mut out: BTreeMap<&str, &LoadedEntry> = entries
+        .iter()
+        .map(|(category, entry)| (category.as_str(), entry))
+        .collect();
+    let mut level: Vec<&LoadedEntry> = entries.values().collect();
+    while !level.is_empty() {
+        let mut further = Vec::new();
+        for (reference, target) in level.into_iter().flat_map(|entry| &entry.references) {
+            if let Entry::Vacant(free) = out.entry(category_of(reference)) {
+                free.insert(target);
+                further.push(target);
+            }
+        }
+        level = further;
+    }
+    out
+}
+
+/// The category of a reference, which is keyed `<category>/<path asked>`.
+pub(crate) fn category_of(reference: &str) -> &str {
+    reference
+        .split_once('/')
+        .map_or(reference, |(category, _)| category)
 }
 
 /// Lays these values over those.
@@ -382,16 +506,8 @@ fn resolve_entries(
                     continue;
                 }
                 let (node, faults) = layout::parse_above(scan, &cat.form);
-                match node {
-                    Some(node) if faults.is_empty() => cat.above.push((upper.level(), node)),
-                    _ => {
-                        return Err(Refusal::invalid(format!(
-                            "{}: {}",
-                            upper.level(),
-                            faults.join("; ")
-                        )));
-                    }
-                }
+                layout::refuse_known(&upper.level(), faults)?;
+                cat.above.extend(node.map(|node| (upper.level(), node)));
             }
             cache.insert(
                 cat_name.to_owned(),
@@ -453,6 +569,7 @@ fn to_loaded_entry(
         parts: show.parts,
         words: show.words,
         examples: show.examples,
+        files: show.files,
         references,
     }
 }

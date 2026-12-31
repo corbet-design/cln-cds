@@ -9,6 +9,7 @@ JSON is camelCase. Every shape carries `"contract": 1`. Schemas are JSON Schema 
 | the bundle the door answers | `schema/bundle.schema.json` | `conventions/examples/bundle.json` |
 | what a work is checked against (`cds checks --json`) | `schema/checks.schema.json` | `conventions/examples/checks.json` |
 | a category's form (TOML) | `schema/form.schema.json` | `docs/LAYOUT.md` |
+| a font of a shelf (TOML) | `schema/font.schema.json` | `docs/LAYOUT.md` |
 | an entry or sublevel (TOML) | `schema/entry.schema.json` | `docs/LAYOUT.md` |
 | an entry's example (TOML) | `schema/example.schema.json` | `docs/LAYOUT.md` |
 | a style of the catalogue (TOML) | `schema/style.schema.json` | `styles/*.toml`, `conventions/examples/style.toml` |
@@ -27,7 +28,9 @@ JSON is camelCase. Every shape carries `"contract": 1`. Schemas are JSON Schema 
 | `style` | `id`, `commit` (of the `cds` checkout), `intent`; only when a style is asked |
 | `rules` | the rules of all layers merged |
 | `provenance` | for every merged key, written as TOML writes it (`a.b`, `a."b.c"`), the `layer` and `source` that set it |
-| `entries` | when the style names `[entries]` or `--entry` is given: resolved category entries keyed by category, each with `piece`, `commit`, `digest`, `asked`, `resolved`, `about`, `state`, `fallbacks`, `fields` (including `category` on `ref` fields), `parts`, `words`, `examples`, `references` |
+| `entries` | when the style names `[entries]` or `--entry` is given: resolved category entries keyed by category, each with `piece`, `commit`, `digest`, `asked`, `resolved`, `about`, `state`, `fallbacks`, `fields` (including `category` on `ref` fields), `parts`, `words`, `examples`, `files` (only where the entry holds some: `name`, `path`, `mediaType`, `digest`, `size`, `level`), `references` |
+| `fonts` | only where a shelf holds a family that the design names: `family`, `fields` (as `<category>.<field>`), `licence`, `level` (`own/<piece>`, `client/<folder>` or `campaign/<folder>`), `faces` (`path`, `weight`, `style`, `mediaType`, `digest`, `size`) |
+| `fontsWithoutFile` | only where a family is named that no shelf holds: `field`, `family` |
 
 A `descriptor` is the core of the OCI content descriptor: `mediaType`, `digest` (`sha256:<hex>`), `size`. Paths are relative to the piece, so a part of a style is seen by its path (`styles/<style>/...`). The bundle names files; their bytes are read from the checkout at `commit`.
 
@@ -52,7 +55,7 @@ A style's `pieces` is information only: neither the door nor `cds check` reads i
 
 ## Category layout vs older piece shape
 
-Repositories with `form.toml` follow `docs/LAYOUT.md` (`entries/`, `shared/`, `examples/`). Repositories without `form.toml` (`cdsw`, client folders, campaign folders) keep `rules/`, `context/`, `exemplars/`, and `styles/<style>/`.
+Repositories with `form.toml` follow `docs/LAYOUT.md` (`entries/`, `shared/`, `examples/`). Repositories without `form.toml` (`cdsw`, client folders, campaign folders) keep `rules/`, `context/`, `exemplars/`, and `styles/<style>/`. A client or campaign folder that has none of these four and holds `entries/`, `fonts/` or both is complete as it is; one that has any of them is held to the whole shape.
 
 A client or campaign folder may also hold `entries/<category>/entry.toml` (with `words.md` if words are needed): what this client decides in that category. It is one more level and lies on top of whatever entry was chosen, also when another category refers to it, so a client's colours in `entries/brand/` reach the look. In a category nobody chose an entry for, it is the whole description. One level, no sublevels; examples go into `exemplars/`. In the answer the fields name `client/<folder>` or `campaign/<folder>` as their level, and `layers` names the commit. `cds check <folder> --pieces <dir>` checks it. `rules/` reaches only generators that read the merged `rules`; those that read entries need `entries/`.
 
@@ -68,14 +71,16 @@ A client or campaign folder may also hold `entries/<category>/entry.toml` (with 
 | symbolic links | refused anywhere in the shaped folders |
 | a piece that does not follow the shape | refused (`invalid`), so a generator never gets half a piece |
 | `preset` | repeated in `query`; no design preset format exists yet |
+| `--files <dir>` | puts the files of the entries (`files/<category>/`) and the fonts with their licences (`fonts/<folder>/`) into `<dir>`, which must be empty or not yet there. Nothing is written unless every file is at hand |
+| newer than the program | reading is tolerant, checking is strict. `cds door`, `show`, `list` and `checks` pass over a key they do not know (in `form.toml`, `entry.toml`, `example.toml`, `font.toml` or a check file) and a folder in an entry that they do not know, and name each in one line on standard error. `cds check` refuses the same: there it is a typo. Reason: the pieces reach a machine before the next program does. Every other fault refuses as before |
 
 ## Refusals
 
 | Code | When |
 |---|---|
 | `invalid` | a piece, declaration, style, query or command line that breaks a rule; a style that is not for the kind; a file where a folder is asked or the reverse; a folder that is no committed part of a git checkout |
-| `not_found` | no row takes the kind, no such style, a declared piece without a checkout |
-| `conflict` | a rule key set by two own pieces, or by a style part and its folder; a stale `LOADING.md` or schema |
+| `not_found` | no row takes the kind, no such style, a declared piece without a checkout; with `--files`, a file kept in Git LFS that is not on this machine |
+| `conflict` | a rule key set by two own pieces, or by a style part and its folder; one font family on two shelves of ours; a folder for `--files` that is not empty; a stale `LOADING.md` or schema |
 | `unavailable` | git or the file system cannot answer: git missing, a repository owned by another user or damaged. Only the first line of git's message is passed on |
 
 ## Design notes

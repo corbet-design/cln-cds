@@ -1,6 +1,7 @@
 //! The category layout (`docs/LAYOUT.md`): `form.toml`, `entries/` with
 //! sublevels to any depth, `shared/` entries, and `examples/`.
 
+use crate::files::{self, EntryFile, FILES, FilesDef, Held, SHELF};
 use crate::git::{self, Checkout};
 use crate::shape::{self, File, IGNORED};
 use crate::styles::{self, Catalogue};
@@ -12,6 +13,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 const PARTS: [&str; 6] = [
     "README.md",
@@ -132,6 +134,9 @@ pub struct FieldDef {
     pub values: Vec<ChoiceValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// `fonts`: the field is a list of font families, served from the shelves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<String>,
 }
 
 /// A category's `form.toml`: what can be decided in this category.
@@ -151,6 +156,9 @@ pub struct Form {
     pub part_field: Vec<FieldDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source: Vec<Source>,
+    /// Present where an entry of this category may hold files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<FilesDef>,
 }
 
 /// Values by category and field.
@@ -237,6 +245,7 @@ pub struct EntryNode {
     pub words_path: Option<String>,
     pub words: Option<String>,
     pub examples: Vec<Example>,
+    pub files: Vec<Held>,
     pub children: BTreeMap<String, EntryNode>,
 }
 
@@ -281,6 +290,32 @@ fn count_entries(nodes: &BTreeMap<String, EntryNode>) -> (usize, usize) {
     (entries, examples)
 }
 
+/// A category may still hold the `rules/` of the older shape. Nothing reads their keys here, but
+/// a file that is not TOML fails whoever does.
+fn check_old_rules(dir: &Path) -> Result<()> {
+    let scan = tree::from_folder_parts(dir, &["rules"])?;
+    let mut faults = Vec::new();
+    for (path, node) in &scan.tree {
+        if let Node::File(bytes) = node
+            && path.ends_with(".toml")
+            && let Some(source) = shape::utf8(path, bytes, &mut faults)
+            && let Err(e) = source.parse::<toml::Table>()
+        {
+            let why = e.message().lines().next().unwrap_or_default();
+            faults.push(format!("{path}: not valid TOML: {why}"));
+        }
+    }
+    if faults.is_empty() {
+        Ok(())
+    } else {
+        Err(Refusal::invalid(format!(
+            "{}: {}",
+            dir.display(),
+            faults.join("; ")
+        )))
+    }
+}
+
 /// Checks a category repository on disk against `docs/LAYOUT.md`.
 pub fn check(dir: &Path) -> Result<Report> {
     check_with_pieces(dir, None)
@@ -290,6 +325,7 @@ pub fn check(dir: &Path) -> Result<Report> {
 /// and refuses if any entry or shared entry in production lacks a `graduate` review.
 pub fn check_with_pieces(dir: &Path, pieces: Option<&Path>) -> Result<Report> {
     let cat = read_folder(dir)?;
+    check_old_rules(dir)?;
     let (entries, entry_examples) = count_entries(&cat.entries);
     let (shared, shared_examples) = count_entries(&cat.shared);
     let mut unreviewed_entries = Vec::new();
@@ -480,6 +516,9 @@ pub struct ShowReport {
     pub parts: Vec<ResolvedPart>,
     pub words: Vec<ShowWords>,
     pub examples: Vec<ShowExample>,
+    /// The files of all levels, a deeper one in place of a higher one of the same name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<EntryFile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub references: BTreeMap<String, ShowReport>,
 }
@@ -614,7 +653,7 @@ pub fn show(pieces: &Path, category: &str, expr_str: &str) -> Result<ShowReport>
             return Ok(found.clone());
         }
         let dir = find_category_dir(pieces, cat_name)?;
-        let cat = read_folder(&dir)?;
+        let cat = look_folder(&dir)?;
         let commit = git::clean_head_commit(&dir, &["form.toml", "entries", "shared"])?;
         cache.insert(cat_name.to_owned(), (cat.clone(), commit.clone()));
         Ok((cat, commit))
@@ -674,10 +713,13 @@ impl Trial {
             false,
             &mut faults,
         );
-        let (Some(mut node), true) = (node, faults.is_empty()) else {
+        if let Some(node) = &node {
+            files::check_names([node], &cat.form, &mut faults);
+        }
+        refuse_known(TRIALS_PIECE, faults)?;
+        let Some(mut node) = node else {
             return Err(Refusal::invalid(format!(
-                "{TRIALS_PIECE}: {}",
-                faults.join("; ")
+                "{TRIALS_PIECE}: {folder}: unreadable"
             )));
         };
         // Nobody has agreed to an experiment, whatever its file says. One draft level makes the
@@ -956,8 +998,12 @@ fn resolve_levels(
     let mut parts: Vec<ResolvedPart> = Vec::new();
     let mut words = Vec::new();
     let mut examples = Vec::new();
+    let mut files: BTreeMap<&str, EntryFile> = BTreeMap::new();
 
     for (label, node) in levels {
+        for held in &node.files {
+            files.insert(&held.name, EntryFile::new(held, label));
+        }
         for cleared in &node.meta.clear {
             field_map.remove(cleared);
             cleared_fields.insert(cleared.clone());
@@ -1085,6 +1131,7 @@ fn resolve_levels(
         parts,
         words,
         examples,
+        files: files.into_values().collect(),
         references: BTreeMap::new(),
     };
     (
@@ -1215,6 +1262,12 @@ fn write_show_body(out: &mut String, indent: &str, report: &ShowReport) {
             }
         }
     }
+    if !report.files.is_empty() {
+        let _ = writeln!(out, "{indent}files:");
+        for file in &report.files {
+            let _ = writeln!(out, "{indent}  {} (from {})", file.path, file.level);
+        }
+    }
     if !report.references.is_empty() {
         let _ = writeln!(out, "{indent}references:");
         let child_indent = format!("{indent}    ");
@@ -1278,12 +1331,12 @@ pub fn list(pieces: &Path, category: Option<&str>) -> Result<String> {
     match category {
         Some(name) => {
             let dir = find_category_dir(pieces, name)?;
-            let cat = read_folder(&dir)?;
+            let cat = look_folder(&dir)?;
             write_category_tree(&mut out, &cat);
         }
         None => {
             for dir in category_dirs(pieces)?.into_values() {
-                let cat = read_folder(&dir)?;
+                let cat = look_folder(&dir)?;
                 write_category_tree(&mut out, &cat);
             }
         }
@@ -1378,7 +1431,7 @@ fn read_category_for_list(dir: &Path) -> Result<(Category, Option<String>)> {
         let cat = read_commit(&checkout)?;
         Ok((cat, Some(checkout.commit)))
     } else {
-        Ok((read_folder(dir)?, None))
+        Ok((look_folder(dir)?, None))
     }
 }
 
@@ -1723,7 +1776,9 @@ fn sorted_subdirs(dir: &Path) -> Result<Vec<String>> {
 
 /// Reads and validates a category repository from a folder on disk.
 pub fn read_folder(dir: &Path) -> Result<Category> {
-    let scan = tree::from_folder_parts(dir, &PARTS)?;
+    let mut parts = PARTS.to_vec();
+    parts.push(SHELF);
+    let scan = tree::from_folder_parts(dir, &parts)?;
     let (cat, faults) = parse(&scan);
     if !faults.is_empty() {
         return Err(Refusal::invalid(format!(
@@ -1735,16 +1790,22 @@ pub fn read_folder(dir: &Path) -> Result<Category> {
     cat.ok_or_else(|| Refusal::invalid(format!("{}: unreadable category", dir.display())))
 }
 
+/// Reads a category repository on disk for a lookup: without the shelf, and passing over what a
+/// later version added, as [`read_commit`] does. [`read_folder`] is the strict one, for checks.
+fn look_folder(dir: &Path) -> Result<Category> {
+    let (cat, faults) = parse(&tree::from_folder_parts(dir, &PARTS)?);
+    if !faults.is_empty() {
+        refuse_known(&dir.display().to_string(), faults)?;
+    }
+    cat.ok_or_else(|| Refusal::invalid(format!("{}: unreadable category", dir.display())))
+}
+
 /// Reads and validates a category repository from a git checkout's `HEAD`.
 pub(crate) fn read_commit(checkout: &Checkout) -> Result<Category> {
     let scan = tree::from_commit_parts(checkout, &PARTS, |_| true)?;
     let (cat, faults) = parse(&scan);
     if !faults.is_empty() {
-        return Err(Refusal::invalid(format!(
-            "{}: {}",
-            checkout.repository()?,
-            faults.join("; ")
-        )));
+        refuse_known(&checkout.repository()?, faults)?;
     }
     cat.ok_or_else(|| Refusal::invalid("unreadable category"))
 }
@@ -1843,6 +1904,11 @@ pub(crate) fn parse(scan: &Scan) -> (Option<Category>, Vec<String>) {
 
     let entries = parse_top_entries(scan, "entries", form.as_ref(), &mut faults);
     let shared = parse_top_entries(scan, "shared", form.as_ref(), &mut faults);
+    if let Some(form) = &form {
+        files::check_names(entries.values().chain(shared.values()), form, &mut faults);
+    }
+    // Read only from a folder, to check it; a lookup reads the shelf when a field needs it.
+    files::parse_shelf(scan, &mut faults);
 
     let usual = match tree.get(USUAL) {
         Some(Node::File(bytes)) => shape::utf8(USUAL, bytes, &mut faults)
@@ -1851,7 +1917,8 @@ pub(crate) fn parse(scan: &Scan) -> (Option<Category>, Vec<String>) {
     }
     .unwrap_or_default();
 
-    let category = if faults.is_empty() {
+    // What a later version added does not stop a lookup (`refuse_known`).
+    let category = if faults.iter().all(|fault| is_unknown(fault)) {
         form.map(|form| Category {
             form,
             usual,
@@ -1986,11 +2053,21 @@ pub(crate) fn parse_entry_subtree(
 
     let dir_prefix = format!("{dir_path}/");
     let child_dirs = direct_child_dirs(scan, &dir_prefix);
+    let mut held = Vec::new();
     let mut examples = Vec::new();
     let mut children = BTreeMap::new();
     for child in child_dirs {
+        let entry_file = format!("{dir_prefix}{child}/entry.toml");
         if child == "examples" {
             examples = parse_examples(scan, &format!("{dir_prefix}examples/"), form, faults);
+        } else if child == FILES {
+            held = files::parse_files(scan, &dir_prefix, form, faults);
+        } else if !scan.tree.contains_key(&entry_file) && !scan.dirs.contains(&entry_file) {
+            // No sublevel: perhaps a folder that a later version gives a meaning, so a lookup
+            // passes over all of it.
+            faults.push(format!(
+                "{entry_file}: missing; a sublevel has one, else this is a folder{NOT_KNOWN}"
+            ));
         } else if let Some(sub) =
             parse_entry(scan, &dir_prefix, &child, &logical_path, form, faults)
         {
@@ -2005,6 +2082,7 @@ pub(crate) fn parse_entry_subtree(
         words_path,
         words,
         examples,
+        files: held,
         children,
     })
 }
@@ -2022,6 +2100,7 @@ pub(crate) fn parse_above(scan: &Scan, form: &Form) -> (Option<EntryNode>, Vec<S
         &mut faults,
     );
     if let Some(node) = &node {
+        files::check_names([node], form, &mut faults);
         if !node.examples.is_empty() {
             faults.push(format!(
                 "entries/{}/examples: examples of a client or a campaign go into exemplars/",
@@ -2098,6 +2177,37 @@ fn parse_examples(
         }
     }
     out
+}
+
+/// Ends a fault that says a later version added something here.
+pub(crate) const NOT_KNOWN: &str = " that this version does not know";
+
+/// Whether a fault only says that something is new to this version. `cds check` refuses it like
+/// any other; a lookup passes over it, because the pieces reach a machine before the next
+/// program does.
+pub(crate) fn is_unknown(fault: &str) -> bool {
+    fault.contains(": unknown key ") || fault.ends_with(NOT_KNOWN)
+}
+
+static PASSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// What lookups passed over since this was last asked, so that the program can say it once.
+pub fn passed_over() -> Vec<String> {
+    let mut passed = PASSED.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::take(&mut *passed).into_iter().collect()
+}
+
+/// For a lookup: refuses the faults of `source` that are faults to every version, and notes the
+/// rest.
+pub(crate) fn refuse_known(source: &str, faults: Vec<String>) -> Result<()> {
+    let (unknown, faults): (Vec<String>, Vec<String>) =
+        faults.into_iter().partition(|fault| is_unknown(fault));
+    if !faults.is_empty() {
+        return Err(Refusal::invalid(format!("{source}: {}", faults.join("; "))));
+    }
+    let mut passed = PASSED.lock().unwrap_or_else(PoisonError::into_inner);
+    passed.extend(unknown.iter().map(|fault| format!("{source}: {fault}")));
+    Ok(())
 }
 
 pub(crate) fn check_allowed(
@@ -2311,6 +2421,7 @@ fn parse_form(source: &str, faults: &mut Vec<String>) -> Option<Form> {
             "field",
             "part_field",
             "source",
+            "files",
         ],
         faults,
     );
@@ -2402,7 +2513,12 @@ fn parse_form(source: &str, faults: &mut Vec<String>) -> Option<Form> {
         }
     }
 
+    let files = table
+        .get("files")
+        .and_then(|value| files::parse_def(value, &field, faults));
+
     Some(Form {
+        files,
         contract,
         category,
         shape,
@@ -2499,7 +2615,7 @@ fn parse_field_list(
             f,
             &[
                 "id", "group", "about", "type", "unit", "min", "max", "identity", "open", "check",
-                "source", "values", "category",
+                "source", "values", "category", "shelf",
             ],
             faults,
         );
@@ -2600,6 +2716,16 @@ fn parse_field_list(
         } else if category.is_some() {
             faults.push(format!("{ctx}: category: only for ref"));
         }
+        let shelf = opt_str(&ctx, f, "shelf", faults);
+        match shelf.as_deref() {
+            Some(SHELF) if kind != FieldType::List => {
+                faults.push(format!(
+                    "{ctx}: shelf: only a field of type \"list\" has one"
+                ));
+            }
+            Some(SHELF) | None => {}
+            Some(other) => faults.push(format!("{ctx}: shelf: {other:?}{NOT_KNOWN}")),
+        }
         out.push(FieldDef {
             id,
             group,
@@ -2614,9 +2740,17 @@ fn parse_field_list(
             source: src_refs,
             values,
             category,
+            shelf,
         });
     }
     out
+}
+
+/// Holds names of fields against the shape of a name, where no form says which there are.
+fn check_field_names(where_str: &str, key: &str, names: &[String], faults: &mut Vec<String>) {
+    for name in names.iter().filter(|name| !is_plain_name(name)) {
+        faults.push(format!("{where_str}: {key}: {name:?} is not a field name"));
+    }
 }
 
 fn parse_entry_toml(
@@ -2716,6 +2850,8 @@ fn parse_entry_toml(
             let pctx = format!("{where_str}: part {}", part.id);
             check_field_values(&pctx, &part.fields, &form.part_field, faults);
         }
+    } else {
+        check_field_names(where_str, "clear", &clear, faults);
     }
 
     Some(EntryToml {
@@ -2863,6 +2999,8 @@ fn parse_example_toml(
                 faults.push(format!("{where_str}: shows: {s} is not in form.toml"));
             }
         }
+    } else {
+        check_field_names(where_str, "shows", &shows, faults);
     }
     Some(ExampleToml {
         contract,

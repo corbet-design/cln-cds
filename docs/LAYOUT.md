@@ -12,6 +12,8 @@ cdsv/
     ada/
       entry.toml       the fields that are filled in
       words.md         what fields cannot say
+      files/           what the entry holds as files, where the form allows it: a logo
+        horizontal-light.svg
       examples/
         calm-explainer/
           example.toml   what this example shows
@@ -23,6 +25,11 @@ cdsv/
   shared/
     tired/             the same shape; combined with any entry
       entry.toml
+  fonts/               a shelf of fonts (only where a repository holds one)
+    archivo/
+      font.toml
+      Archivo-Regular.ttf
+      OFL.txt
 ```
 
 ## Rules
@@ -30,14 +37,15 @@ cdsv/
 | Matter | Rule |
 |---|---|
 | Names | lowercase letters, digits and hyphens. A name is its folder's name |
-| `examples` | the one reserved name inside an entry; every other folder is a sublevel |
+| `examples`, `files` | the two reserved names inside an entry; every other folder is a sublevel |
 | Required | `entry.toml` with `contract` and `about`. No field, no words and no example are required |
-| Sublevel | records only what changes. The nearest level that sets a field wins; words and examples add up from the top down |
+| Sublevel | records only what changes. The nearest level that sets a field wins; words, examples and files add up from the top down, and a deeper file or example takes the place of one of the same name |
 | Combining | `ada/at-work + tired`: first the path, then the shared entries from left to right; the later one wins |
 | A missing level | answers with the nearest level above it and says so. A missing entry is refused |
 | Clearing | a sublevel lists in `clear` the fields it takes away |
 | Example over field | an example that shows a field wins over the value of that field at its own level and above. A deeper level that sets the field again wins over the example |
 | Other files | belong to the repository and are not read as design |
+| What a later version adds | a key or a folder this version does not know is passed over by the lookups (`cds door` says so in one line) and refused by `cds check`: the repositories reach a machine before the next program does |
 
 ## form.toml
 
@@ -91,6 +99,51 @@ Every form begins with the same group, `essence`, with the same three fields. A 
 | `never` | list | what it must never be or do |
 
 The other groups say the same thing more exactly. `ref` points to an entry of another category; `category = "voice"` in the field says which. The lookup follows it and answers with that entry and its commit; a circle or a missing entry is refused. A field left empty is filled from the entry referred to when both forms have a field of the same name, type and unit (a look takes its colours from its brand), and the answer says where the value came from. With `shape = "parts"` the form has `[[part_field]]` besides `[[field]]`: `[[field]]` describes the whole, `[[part_field]]` one part of the order.
+
+## Files of an entry
+
+A form that says `[files]` lets its entries hold files, in `files/`:
+
+```toml
+[files]
+about = "The logo, one file for each form it is allowed in."
+media-types = ["image/svg+xml", "image/png"]
+name = ["mark-variants", "mark-colour-modes"]   # fields of type choice or choices
+```
+
+| Matter | Rule |
+|---|---|
+| Names | one value of each field in `name`, joined by `-`, then the ending: `horizontal-light.svg`. The values are those the entry allows: as set at its level or above, else any the form lists. A file named otherwise, or of another media type, is a fault; an allowed form without a file is none |
+| Levels | as with examples: they add up from the top down, and a deeper file takes the place of one of the same name. A client's `entries/<category>/files/` lies on top |
+| What a generator gets | in the answer, for each file its `name`, `path`, `mediaType`, `digest`, `size` and `level`; with `cds door --files <dir>` the files themselves, as `<dir>/files/<category>/<name>` |
+
+## Fonts
+
+A field that names fonts says so: `shelf = "fonts"` on a field of type `list`. Its families are served from shelves: the folder `fonts/` of a category repository, and of a client's or campaign's folder.
+
+```toml
+# fonts/archivo/font.toml
+contract = 1
+family = "Archivo"          # exactly as a look names it
+licence = "OFL-1.1"         # SPDX
+source = "https://..."      # where the files come from
+licence-file = "OFL.txt"
+
+[[face]]
+file = "Archivo-Regular.ttf"
+weight = 400                # or a range for a variable font: [100, 900]
+style = "normal"            # or "italic"
+```
+
+| Matter | Rule |
+|---|---|
+| Whose value counts | the field of the entry that describes the category, chosen or referred to, else the usual value |
+| Which font | for each such field the first family of its list that a shelf holds: the client's shelf first (the highest layer's), then ours. Every family before it is named in `fontsWithoutFile` (a generic name such as `sans-serif` too, when nothing before it is held) |
+| One family | one folder of a shelf. Two folders with one family are refused, on one shelf or on two shelves of ours |
+| A folder | holds `font.toml`, the licence file and the faces (`ttf`, `otf`, `woff`, `woff2`), and nothing that `font.toml` does not name. `cds check` says what is missing |
+| What a generator gets | `fonts`, each with `family`, `fields` it serves, `licence`, `level` and `faces`; with `--files` the folders, licence included, as `<dir>/fonts/<folder>/` |
+
+Files kept in Git LFS are handed over as the files themselves, from the repository's own store; a pointer is never handed over, and nothing is fetched by a lookup.
 
 ## usual.toml
 

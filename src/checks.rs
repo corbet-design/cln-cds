@@ -5,7 +5,7 @@
 //! entries. This is the one place that hands over both together, so that a program can decide
 //! whether a result kept its description.
 
-use crate::door::{self, Chosen, LoadedEntry, Pin, Query};
+use crate::door::{self, Chosen, LoadedEntry, Pin, Query, category_of, described};
 use crate::git::Checkout;
 use crate::layers::{Above, Layer};
 use crate::layout::{self, CheckWho, ResolvedField, ShowExample};
@@ -16,7 +16,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -182,36 +181,6 @@ pub fn ask(
         checks,
         unchecked,
     })
-}
-
-/// The category of a reference, which the door keys `<category>/<path asked>`.
-fn category_of(reference: &str) -> &str {
-    reference
-        .split_once('/')
-        .map_or(reference, |(category, _)| category)
-}
-
-/// The description that counts in each category: the door's own entry, else the one another entry
-/// refers to. A page that names a look wants that look's colours too, and without this they would
-/// be neither checked nor named. As generators read a design, an entry of the door's takes the
-/// place of one referred to, and the nearer reference that of one further off.
-fn described(entries: &BTreeMap<String, LoadedEntry>) -> BTreeMap<&str, &LoadedEntry> {
-    let mut out: BTreeMap<&str, &LoadedEntry> = entries
-        .iter()
-        .map(|(category, entry)| (category.as_str(), entry))
-        .collect();
-    let mut level: Vec<&LoadedEntry> = entries.values().collect();
-    while !level.is_empty() {
-        let mut further = Vec::new();
-        for (reference, target) in level.into_iter().flat_map(|entry| &entry.references) {
-            if let Entry::Vacant(free) = out.entry(category_of(reference)) {
-                free.insert(target);
-                further.push(target);
-            }
-        }
-        level = further;
-    }
-    out
 }
 
 fn is_set(field: &ResolvedField) -> bool {
@@ -382,13 +351,7 @@ fn read_checks<'a>(
             (Node::Other, _) => faults.push(format!("{path}: not a plain file")),
         }
     }
-    if !faults.is_empty() {
-        return Err(Refusal::invalid(format!(
-            "{}: {}",
-            dir.display(),
-            faults.join("; ")
-        )));
-    }
+    layout::refuse_known(&dir.display().to_string(), faults)?;
     let pin = Pin {
         piece: QUALITY.to_owned(),
         commit: checkout.commit,

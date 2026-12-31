@@ -223,7 +223,17 @@ pub(crate) struct Faults {
     pub again: Vec<String>,
 }
 
+/// The folders that make a folder a piece. One that has any of them is held to the whole shape.
+pub(crate) const PIECE_FOLDERS: [&str; 4] = ["rules", "context", "exemplars", "styles"];
+
+/// A client's or campaign's folder may hold only what it decides in entries and fonts. `has` says
+/// whether the folder holds anything under a name.
+pub(crate) fn only_described(has: impl Fn(&str) -> bool) -> bool {
+    !PIECE_FOLDERS.iter().any(|name| has(name)) && ["entries", "fonts"].iter().any(|name| has(name))
+}
+
 /// A piece that follows the shape.
+#[derive(Default)]
 pub(crate) struct Piece {
     pub base: Part,
     pub styles: BTreeMap<String, Part>,
@@ -249,6 +259,23 @@ pub struct Report {
 pub fn check(dir: &Path, catalogue: &Catalogue) -> Result<Report> {
     // Reading comes first: a folder that is not there is "not found", whatever it lacks.
     let tree = tree::from_folder(dir)?;
+    let name = dir
+        .canonicalize()
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    // Its entries and fonts are checked by `layers::check_entries`; there is nothing else here.
+    if only_described(|folder| dir.join(folder).exists()) {
+        return Ok(Report {
+            contract: CONTRACT,
+            piece: name,
+            empty: false,
+            rules: 0,
+            context: 0,
+            exemplars: 0,
+            styles: Vec::new(),
+        });
+    }
     // A repository that serves the others (cdsa, cdsn, cdsx, cdsy) is neither a category nor a
     // piece. Listing the folders of a piece it lacks sent people looking for a fault that is none.
     if !["rules", "context", "exemplars"]
@@ -256,7 +283,7 @@ pub fn check(dir: &Path, catalogue: &Catalogue) -> Result<Report> {
         .any(|d| dir.join(d).exists())
     {
         return Err(Refusal::invalid(format!(
-            "{}: no category (no form.toml) and no piece (no rules/, context/ or exemplars/), so there is nothing to check here; cdsa is checked with `cds loading --cdsa <dir> --check`",
+            "{}: no category (no form.toml) and no piece (no rules/, context/ or exemplars/), and no client's entries/ or fonts/, so there is nothing to check here; cdsa is checked with `cds loading --cdsa <dir> --check`",
             dir.display()
         )));
     }
@@ -268,11 +295,6 @@ pub fn check(dir: &Path, catalogue: &Catalogue) -> Result<Report> {
                 .push(format!("styles/{style}: not in the style catalogue"));
         }
     }
-    let name = dir
-        .canonicalize()
-        .ok()
-        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
     refuse(&name, faults)?;
     let parts = || std::iter::once(&piece.base).chain(piece.styles.values());
     let rules = parts().map(|p| p.rule_files).sum();
@@ -528,7 +550,7 @@ fn exemplars(files: Vec<Found<'_>>, root: &str, part: &mut Part, faults: &mut Ve
 }
 
 /// The digest and size named by a Git LFS pointer, if `bytes` are one.
-fn lfs_pointer(bytes: &[u8]) -> Option<(String, u64)> {
+pub(crate) fn lfs_pointer(bytes: &[u8]) -> Option<(String, u64)> {
     let text = std::str::from_utf8(bytes.get(..bytes.len().min(1024))?).ok()?;
     if !text.starts_with("version https://git-lfs.github.com/spec/") {
         return None;
@@ -559,29 +581,46 @@ pub(crate) fn describe(path: &str, bytes: &[u8]) -> Descriptor {
     }
 }
 
+/// The endings of file names that are known, with their media types.
+const MEDIA_TYPES: [(&str, &str); 24] = [
+    ("css", "text/css"),
+    ("gif", "image/gif"),
+    ("htm", "text/html"),
+    ("html", "text/html"),
+    ("jpeg", "image/jpeg"),
+    ("jpg", "image/jpeg"),
+    ("json", "application/json"),
+    ("md", "text/markdown"),
+    ("mp3", "audio/mpeg"),
+    ("mp4", "video/mp4"),
+    ("otf", "font/otf"),
+    ("pdf", "application/pdf"),
+    ("png", "image/png"),
+    ("svg", "image/svg+xml"),
+    ("toml", "application/toml"),
+    ("ttf", "font/ttf"),
+    ("txt", "text/plain"),
+    ("wav", "audio/wav"),
+    ("webm", "video/webm"),
+    ("webp", "image/webp"),
+    ("woff", "font/woff"),
+    ("woff2", "font/woff2"),
+    ("yaml", "application/yaml"),
+    ("yml", "application/yaml"),
+];
+
 fn media_type(path: &str) -> &'static str {
     let extension = path
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    match extension.as_str() {
-        "css" => "text/css",
-        "gif" => "image/gif",
-        "htm" | "html" => "text/html",
-        "jpeg" | "jpg" => "image/jpeg",
-        "json" => "application/json",
-        "md" => "text/markdown",
-        "mp3" => "audio/mpeg",
-        "mp4" => "video/mp4",
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "svg" => "image/svg+xml",
-        "toml" => "application/toml",
-        "txt" => "text/plain",
-        "wav" => "audio/wav",
-        "webm" => "video/webm",
-        "webp" => "image/webp",
-        "yaml" | "yml" => "application/yaml",
-        _ => "application/octet-stream",
-    }
+    MEDIA_TYPES
+        .iter()
+        .find(|(known, _)| *known == extension)
+        .map_or("application/octet-stream", |(_, media_type)| media_type)
+}
+
+/// Whether some ending of a file name stands for this media type.
+pub(crate) fn is_media_type(media_type: &str) -> bool {
+    MEDIA_TYPES.iter().any(|(_, known)| *known == media_type)
 }

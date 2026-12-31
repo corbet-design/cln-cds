@@ -79,6 +79,8 @@ by = ""                           # then: exact model id, program and version, s
 from = [{ entry = "voice/ada", takes = "the calm" }]   # entries or older trials it grew out of; empty for something new
 ```
 
+`cds check` wants `guide.md`, `trials/README.md` and `studies/README.md` there, and refuses a `brief.md` that names who wrote a candidate. Without `--pieces` it cannot know the categories and their forms, so it holds field names only to their shape.
+
 Most trials never graduate, and none is deleted. So that somebody finds them again, `learned.md` begins with one line that says what is in it and one that says why it rests ("too theatrical for a narrator, good for a villain").
 
 ## 2. Review: `cdsr/reviews/<category>/<entry path>/<date>-<name>.toml`
@@ -111,6 +113,8 @@ note = "Hurried."
 
 `graduate`: the candidate moves into its category as an entry with `state = "agreed"`, in one commit that names the review. `again`: the remarks go into the next candidates. `rest`: it stays where it is.
 
+`cds check` wants `guide.md` and `template.toml` there. Each offer is one line, a remark is about a letter that was offered, and `examples` is no sublevel of an entry.
+
 A change of an entry takes the same way. When the person names a correction exactly ("a little slower"), that sentence is the review: it is written down as one, with `trial` and `chosen` empty and `commit` naming the entry as it was before the change, and the change follows at once.
 
 ## 3. Quality: `cdsq`
@@ -138,6 +142,8 @@ ask = "Do you hear breath between the sentences?"   # one question, answered yes
 kept = "The answer fits the value."
 reason = "voice"
 ```
+
+`cds check` wants `guide.md`, `tracing.md`, `checks/README.md` and `findings/README.md` there; at least one check in a file; an `ask` for a person or model check and none for a code check; a `reason` from the list of `cgs` or empty; and `leads_to` in every finding. With `--pieces` every form has its check file, with one check for each field in the form's order; the report on the whole family only lists what is missing (`missingChecks`).
 
 A check never contains a value of an entry. An empty `tool` or `reason` is the list of what media still has to build. Whether a file is technically sound (format, size, clipping) is the generator's and `cgsq`'s business, not design's.
 

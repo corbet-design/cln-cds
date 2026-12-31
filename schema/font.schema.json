@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "FaceToml": {
+      "additionalProperties": false,
+      "description": "One `[[face]]` of a `font.toml`.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/FontStyle"
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
+        }
+      },
+      "required": [
+        "file",
+        "weight",
+        "style"
+      ],
+      "type": "object"
+    },
+    "FontStyle": {
+      "enum": [
+        "normal",
+        "italic"
+      ],
+      "type": "string"
+    },
+    "Weight": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ],
+      "description": "How heavy a face is: one weight, or the range of a variable font."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`fonts/<family>/font.toml`.",
+  "properties": {
+    "contract": {
+      "const": 1,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "face": {
+      "items": {
+        "$ref": "#/$defs/FaceToml"
+      },
+      "type": "array"
+    },
+    "family": {
+      "description": "Exactly as a look names it.",
+      "type": "string"
+    },
+    "licence": {
+      "description": "An SPDX identifier.",
+      "type": "string"
+    },
+    "licence-file": {
+      "description": "The file beside this one that holds the licence's text.",
+      "type": "string"
+    },
+    "source": {
+      "description": "Where the files come from.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "contract",
+    "family",
+    "licence",
+    "source",
+    "licence-file",
+    "face"
+  ],
+  "title": "FontToml",
+  "type": "object"
+}

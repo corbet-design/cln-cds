@@ -65,6 +65,13 @@
         "open": {
           "type": "boolean"
         },
+        "shelf": {
+          "description": "`fonts`: the field is a list of font families, served from the shelves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "source": {
           "items": {
             "type": "string"
@@ -108,6 +115,34 @@
         "ref"
       ],
       "type": "string"
+    },
+    "FilesDef": {
+      "additionalProperties": false,
+      "description": "`[files]` of a form: the files an entry of this category may hold.",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "media-types": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The fields whose values, joined by `-`, are a file's name before its ending.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "about",
+        "media-types",
+        "name"
+      ],
+      "type": "object"
     },
     "FormShape": {
       "enum": [
@@ -180,6 +215,17 @@
         "$ref": "#/$defs/FieldDef"
       },
       "type": "array"
+    },
+    "files": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FilesDef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Present where an entry of this category may hold files."
     },
     "group": {
       "items": {

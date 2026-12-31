@@ -21,6 +21,7 @@ const USAGE: &str = "usage:
   cds list [<category>] [--pieces <dir>] [--trials] [--json]
   cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]...
            [--pieces <dir>] [--client <dir>] [--campaign <dir or file>] [--document <file>]
+           [--files <empty dir>]
   cds checks --kind <kind> [the options of cds door] [--json]
   cds loading --cdsa <dir> [--check [--pieces <dir>]]
   cds schema <dir> [--check]
@@ -28,10 +29,21 @@ const USAGE: &str = "usage:
 
 fn main() -> ExitCode {
     match run(std::env::args_os().skip(1).collect()) {
-        Ok(out) => match std::io::stdout().write_all(out.as_bytes()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(_) => ExitCode::FAILURE,
-        },
+        Ok(out) => {
+            // One line, and only on success: after a refusal stderr is the problem details alone.
+            let passed = layout::passed_over();
+            if !passed.is_empty() {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "cds: passed over, newer than this version: {}",
+                    passed.join("; ")
+                );
+            }
+            match std::io::stdout().write_all(out.as_bytes()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            }
+        }
         Err(refusal) => {
             let problem = serde_json::to_string(&refusal).unwrap_or_else(|_| refusal.to_string());
             let _ = writeln!(std::io::stderr(), "{problem}");
@@ -283,14 +295,18 @@ fn run(words: Vec<std::ffi::OsString>) -> Result<String> {
             }
         }
         "door" => {
-            let mut args = Args::parse(words, &DESIGN_OPTIONS, &["--entry"])?;
+            let mut options = DESIGN_OPTIONS.to_vec();
+            options.push("--files");
+            let mut args = Args::parse(words, &options, &["--entry"])?;
             let asked = Request::parse(&mut args)?;
+            let files = args.take("--files").map(PathBuf::from);
             args.done(0, &[])?;
-            json(&door::ask_with_entries(
+            json(&door::ask_with_files(
                 &asked.pieces,
                 asked.query,
                 &asked.above,
                 &asked.entries,
+                files.as_deref(),
             )?)
         }
         "checks" => {

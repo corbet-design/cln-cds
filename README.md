@@ -20,12 +20,12 @@
 
 | Command | Does |
 |---|---|
-| `cds check [<dir>] [--styles <dir>] [--pieces <dir>]` | checks a category repository (`form.toml`), `cdse` trials, `cdsr` gate reviews, `cdsq` checks and findings, an older-shape piece (`rules/`, `context/`, `exemplars/`), or with `--pieces` alone checks the whole family (`missingChecks`, `withoutTool`, `openFindings`, `unreviewedEntries`) |
+| `cds check [<dir>] [--styles <dir>] [--pieces <dir>]` | checks a category repository (`form.toml`, and that any older `rules/` is TOML), `cdse` trials, `cdsr` gate reviews, `cdsq` checks and findings, an older-shape piece (`rules/`, `context/`, `exemplars/`), or with `--pieces` alone checks the whole family (`missingChecks`, `withoutTool`, `openFindings`, `unreviewedEntries`) |
 | `cds pull [--pieces <dir>] [--from <address>]` | makes or brings forward this machine's copy of the family (`cds/pieces` in the user's data folder), all repositories at once; what somebody changed there is named and left alone. `show`, `list` and `door` read this copy when `--pieces` is missing; nothing updates it by itself |
 | `cds pieces` | prints the folder of that copy |
 | `cds show <category> <entry> [--pieces <dir>] [--json]` | resolves `<path> + <shared>` for a person and an agent, and says what a mixed entry was mixed from; `trial:<name>/<letter>` in place of the path reads a candidate of an experiment (here and in `cds door --entry`); `--json` outputs the same data |
 | `cds list [<category>] [--pieces <dir>] [--trials] [--json]` | prints the tree of entry and shared names with each `about`; `--trials` prints the first two lines of each `learned.md`; `--json` outputs the flat node-and-edge graph |
-| `cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]... [--pieces <dir>] [--client <dir>] [--campaign <dir or file>] [--document <file>]` | prints the bundle for a request, reading `HEAD` commits only |
+| `cds door --kind <kind> [--style <style>] [--preset <preset>] [--entry <category>=<path>]... [--pieces <dir>] [--client <dir>] [--campaign <dir or file>] [--document <file>] [--files <empty dir>]` | prints the bundle for a request, reading `HEAD` commits only; `--files` also puts the logos and fonts of the design there |
 | `cds checks --kind <kind> [the options of door] [--json]` | what a finished work is checked against: every check of its design with the value wanted ([the checks of one work](docs/LOOP.md#the-checks-of-one-work)). The way of a work is: design (`cds door`), build, `cds checks` with the same options, check, deploy |
 | `cds loading --cdsa <dir> [--check [--pieces <dir>]]` | writes `LOADING.md` from `loading.toml`; `--check` refuses drift, and with `--pieces` holds the values of `cdsa/usual.toml` against the forms |
 | `cds schema <dir> [--check]` | writes the JSON Schemas; `--check` refuses stale ones |
@@ -64,7 +64,8 @@ From a directory `pieces` holding the family repositories (`cds`, `cdsa`, `cdsb`
 ## Layouts and layers
 
 - **Category repositories** carry `form.toml` and follow [the category layout](docs/LAYOUT.md): `README.md`, `form.toml`, `guide.md`, `entries/<name>/`, and `shared/<name>/`.
-- **Older-shape pieces** (`cdsw`, client designs, and campaign folders) have no `form.toml` and keep `README.md`, `rules/`, `context/`, `exemplars/`, and optional `styles/<style>/`. A client or campaign folder adds `entries/<category>/entry.toml` for what it decides over the own entries (`docs/CONVENTIONS.md`).
+- **Files** of a design lie with what describes them: an entry's `files/` (a brand's logo), and `fonts/<family>/`, the shelf the faces of a look are served from ([layout](docs/LAYOUT.md#fonts)).
+- **Older-shape pieces** (`cdsw`, client designs, and campaign folders) have no `form.toml` and keep `README.md`, `rules/`, `context/`, `exemplars/`, and optional `styles/<style>/`. A client or campaign folder adds `entries/<category>/entry.toml` for what it decides over the own entries, and may hold nothing but `entries/` and `fonts/` (`docs/CONVENTIONS.md`).
 - **Layers in `cds door`:** own pieces at the bottom, then `--client`, `--campaign`, and `--document`. A style may name `[entries]`; `--entry <category>=<path>` overrides the style per category and adds resolved entries to `bundle.entries`.
 
 ## Styles

@@ -84,14 +84,14 @@ fn whole_chain_trial_to_production_and_back_with_refusals() {
 
     // Initial cdse commit BEFORE trials/voice/ada exists (used to verify bad review commits fail).
     let cdse = pieces.join("cdse");
-    write(&cdse, "README.md", "# cdse\n");
+    experiments_root(&cdse);
     write(&cdse, "guide.md", "# Trials\n");
     write(&cdse, "trials/README.md", "# Trials\n");
     let cdse_empty_commit = commit(&cdse);
 
     // Empty cdsq and cdsr repos initially.
     let cdsq = pieces.join("cdsq");
-    write(&cdsq, "README.md", "# cdsq\n");
+    quality_root(&cdsq);
     write(
         &cdsq,
         "checks/description.toml",
@@ -106,7 +106,7 @@ how = "Run cds check."
 measure = "layout.valid"
 tool = "cds check"
 kept = "Valid entry layout."
-reason = "layout"
+reason = "format"
 "#,
     );
     write(
@@ -129,7 +129,7 @@ reason = "pace"
     commit(&cdsq);
 
     let cdsr = pieces.join("cdsr");
-    write(&cdsr, "README.md", "# cdsr\n");
+    reviews_root(&cdsr);
     write(&cdsr, "reviews/README.md", "# reviews\n");
     commit(&cdsr);
 
@@ -813,13 +813,19 @@ image = "soft"
     std::fs::remove_dir_all(cdsq.join("findings/voice/ghost")).unwrap();
     commit(&cdsq);
 
-    let ok_cdsq = cds(args![
+    // The finding is gone; what is left is that nobody has written every check yet.
+    let rest = refusal(&cds(args![
         "check",
         cdsq.to_str().unwrap(),
         "--pieces",
         pieces.to_str().unwrap(),
-    ]);
-    assert_eq!(ok_cdsq.status.code(), Some(0), "{ok_cdsq:?}");
+    ]))
+    .reason;
+    assert!(!rest.contains("ghost"), "{rest}");
+    assert!(
+        rest.contains("checks/face.toml: missing for face/form.toml"),
+        "{rest}"
+    );
 
     // 10. Second review changes `voice/ada` pace from 140 -> 125; old commit still answers 140.
     let door_before_c2 = cds(args![

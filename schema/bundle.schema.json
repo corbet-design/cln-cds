@@ -49,6 +49,45 @@
       ],
       "type": "object"
     },
+    "EntryFile": {
+      "additionalProperties": false,
+      "description": "One file of a resolved entry.",
+      "properties": {
+        "digest": {
+          "description": "Of the file itself, also where the repository keeps it in Git LFS.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "level": {
+          "description": "The level of the entry that holds it.",
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Relative to the repository or folder it lies in.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "mediaType",
+        "digest",
+        "size",
+        "level"
+      ],
+      "type": "object"
+    },
     "EntryState": {
       "enum": [
         "draft",
@@ -135,6 +174,86 @@
         "descriptor"
       ],
       "type": "object"
+    },
+    "Font": {
+      "additionalProperties": false,
+      "description": "A font the design needs, with its files.",
+      "properties": {
+        "faces": {
+          "items": {
+            "$ref": "#/$defs/FontFace"
+          },
+          "type": "array"
+        },
+        "family": {
+          "type": "string"
+        },
+        "fields": {
+          "description": "The fields it serves, as `<category>.<field>`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Whose shelf it is from: `own/<piece>`, or a client's or campaign's level.",
+          "type": "string"
+        },
+        "licence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "fields",
+        "licence",
+        "level",
+        "faces"
+      ],
+      "type": "object"
+    },
+    "FontFace": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "mediaType": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Relative to the repository or folder of its shelf.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "style": {
+          "$ref": "#/$defs/FontStyle"
+        },
+        "weight": {
+          "$ref": "#/$defs/Weight"
+        }
+      },
+      "required": [
+        "path",
+        "weight",
+        "style",
+        "mediaType",
+        "digest",
+        "size"
+      ],
+      "type": "object"
+    },
+    "FontStyle": {
+      "enum": [
+        "normal",
+        "italic"
+      ],
+      "type": "string"
     },
     "Kind": {
       "description": "What a layer is, bottom first.",
@@ -319,6 +438,13 @@
         "fields": {
           "items": {
             "$ref": "#/$defs/ResolvedField"
+          },
+          "type": "array"
+        },
+        "files": {
+          "description": "What the entry keeps in `files/`: a brand's logo.",
+          "items": {
+            "$ref": "#/$defs/EntryFile"
           },
           "type": "array"
         },
@@ -577,6 +703,45 @@
         "text"
       ],
       "type": "object"
+    },
+    "Weight": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ],
+      "description": "How heavy a face is: one weight, or the range of a variable font."
+    },
+    "WithoutFile": {
+      "additionalProperties": false,
+      "description": "A family that a field names before any family that has a file.",
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "family"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -595,6 +760,20 @@
       },
       "description": "Resolved entries from the style and `--entry`, keyed by category.",
       "type": "object"
+    },
+    "fonts": {
+      "description": "The fonts that the faces of the design name, chosen or usual.",
+      "items": {
+        "$ref": "#/$defs/Font"
+      },
+      "type": "array"
+    },
+    "fontsWithoutFile": {
+      "description": "Families that are named and that no shelf holds.",
+      "items": {
+        "$ref": "#/$defs/WithoutFile"
+      },
+      "type": "array"
     },
     "layers": {
       "description": "The stack, bottom first: own pieces, then what the request lays on top.",

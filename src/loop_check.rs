@@ -1,6 +1,7 @@
 //! The improvement loop (`docs/LOOP.md`): quality (`cdsq` checks and
 //! findings) and gate reviews (`cdsr`).
 
+use crate::files;
 use crate::git;
 use crate::layout::{
     self, Category, CheckWho, EntryNode, FieldDef, check_allowed, need_contract, need_plain_name,
@@ -107,22 +108,67 @@ pub(crate) struct ParsedCheck {
     pub reason: Option<String>,
 }
 
-/// Checks `cdsq` (`checks/<category>.toml` and `findings/`), and against `--pieces` if given.
+/// Why a check failed, in the words of `cgs` (`crates/cgs/src/reason.rs`, list version 1): the
+/// generator reads a check's `reason` with it. A word is never renamed there; a new one is added
+/// here. Only `cds check` holds a file to the list, so a lookup passes a newer word on.
+const REASONS: [&str; 29] = [
+    "alt_text",
+    "captions",
+    "clipping",
+    "contrast",
+    "defect",
+    "dimensions",
+    "duplicate",
+    "duration",
+    "format",
+    "language",
+    "likeness",
+    "loudness",
+    "mark",
+    "noise",
+    "off_brief",
+    "off_style",
+    "pace",
+    "palette",
+    "pronunciation",
+    "prosody",
+    "safe_area",
+    "silence",
+    "size",
+    "text_unreadable",
+    "text_wrong",
+    "type",
+    "unsafe",
+    "voice",
+    "watermark",
+];
+
+/// Checks `cdsq` (`checks/<category>.toml` and `findings/`), and against `--pieces` if given:
+/// there every form has its check file, with a check for each field in the form's order.
 pub fn check_cdsq(dir: &Path, pieces: Option<&Path>) -> Result<ChecksReport> {
-    let scan = tree::from_folder_parts(dir, &["README.md", "checks", "findings"])?;
+    checks_report(dir, pieces, true)
+}
+
+/// Like [`check_cdsq`]. With `whole` false, what the forms have and the checks lack is only
+/// reported (`missing_checks`), as the report on the whole family does.
+fn checks_report(dir: &Path, pieces: Option<&Path>, whole: bool) -> Result<ChecksReport> {
+    let scan = tree::from_folder_parts(
+        dir,
+        &["README.md", "guide.md", "tracing.md", "checks", "findings"],
+    )?;
     let mut faults = Vec::new();
     check_root_file(&scan, "README.md", true, &mut faults);
+    check_root_file(&scan, "guide.md", true, &mut faults);
+    check_root_file(&scan, "tracing.md", true, &mut faults);
     check_scan_nodes(&scan, &mut faults);
+    for name in ["checks/README.md", "findings/README.md"] {
+        if !scan.tree.contains_key(name) {
+            faults.push(format!("{name}: missing"));
+        }
+    }
 
     let has_checks = check_optional_dir(&scan, "checks", &mut faults);
     let has_findings = check_optional_dir(&scan, "findings", &mut faults);
-    if !has_checks
-        && !has_findings
-        && !matches!(scan.tree.get("checks"), Some(Node::Symlink | Node::Other))
-        && !matches!(scan.tree.get("findings"), Some(Node::Symlink | Node::Other))
-    {
-        faults.push("checks/: missing".to_owned());
-    }
 
     let mut categories = Vec::new();
     let mut by_category: BTreeMap<String, Vec<ParsedCheck>> = BTreeMap::new();
@@ -159,9 +205,20 @@ pub fn check_cdsq(dir: &Path, pieces: Option<&Path>) -> Result<ChecksReport> {
             let Some(source) = shape::utf8(path, bytes, &mut faults) else {
                 continue;
             };
+            let before = faults.len();
             let checks = parse_checks_file(path, cat_stem, source, &mut faults);
+            // What more a check file must keep is held only here, not in `parse_checks_file`,
+            // which `cds checks` reads with; and only for a file that reads cleanly, so that one
+            // mistake is not told twice.
+            let clean = faults.len() == before;
+            if clean && checks.is_empty() {
+                faults.push(format!("{path}: must hold at least one [[check]]"));
+            }
             for c in &checks {
                 total_checks += 1;
+                if clean {
+                    check_question_and_reason(path, c, &mut faults);
+                }
                 let empty_tool = c.tool.as_deref() == Some("")
                     || (c.who == CheckWho::Code && c.tool.as_deref().unwrap_or("").is_empty());
                 if empty_tool {
@@ -217,6 +274,23 @@ pub fn check_cdsq(dir: &Path, pieces: Option<&Path>) -> Result<ChecksReport> {
             }
         }
         for (cat_name, cat) in loaded {
+            let wanted: Vec<&str> = cat
+                .form
+                .field
+                .iter()
+                .chain(&cat.form.part_field)
+                .map(|def| def.id.as_str())
+                .collect();
+            if whole && !wanted.is_empty() {
+                match by_category.get(cat_name) {
+                    None => faults.push(format!(
+                        "checks/{cat_name}.toml: missing for {cat_name}/form.toml"
+                    )),
+                    Some(list) => {
+                        check_order(cat_name, &wanted, list, &mut faults);
+                    }
+                }
+            }
             let checked: BTreeSet<&str> = by_category
                 .get(cat_name)
                 .map(|list| list.iter().map(|c| c.field.as_str()).collect())
@@ -276,6 +350,48 @@ pub fn check_cdsq(dir: &Path, pieces: Option<&Path>) -> Result<ChecksReport> {
         without_tool,
         open_findings,
     })
+}
+
+/// The checks of a form's fields follow the form: one for each field, in its order. What is
+/// checked of the whole work (`whole`) stands anywhere.
+fn check_order(category: &str, wanted: &[&str], list: &[ParsedCheck], faults: &mut Vec<String>) {
+    let got: Vec<&str> = list
+        .iter()
+        .map(|c| c.field.as_str())
+        .filter(|field| *field != "whole")
+        .collect();
+    if got == wanted {
+        return;
+    }
+    let lacking: Vec<&str> = wanted
+        .iter()
+        .filter(|field| !got.contains(field))
+        .copied()
+        .collect();
+    faults.push(if lacking.is_empty() {
+        format!("checks/{category}.toml: the checks are not in the order of the form's fields")
+    } else {
+        format!(
+            "checks/{category}.toml: no check for {}",
+            lacking.join(", ")
+        )
+    });
+}
+
+fn check_question_and_reason(path: &str, check: &ParsedCheck, faults: &mut Vec<String>) {
+    let at = format!("{path}: check {}", check.field);
+    let asks = check.ask.as_deref().is_some_and(|a| !a.trim().is_empty());
+    if check.who == CheckWho::Code && check.ask.is_some() {
+        faults.push(format!("{at}: ask: only for a person or model check"));
+    } else if check.who != CheckWho::Code && !asks {
+        faults.push(format!("{at}: ask: a person or model check needs one"));
+    }
+    if let Some(reason) = check.reason.as_deref()
+        && !reason.is_empty()
+        && !REASONS.contains(&reason)
+    {
+        faults.push(format!("{at}: reason: unknown reason {reason:?}"));
+    }
 }
 
 pub(crate) fn parse_checks_file(
@@ -474,6 +590,10 @@ fn parse_finding_file(
         }
     };
     let _why = need_str(where_str, &table, "why", faults);
+    // Empty while the finding is open; a finding without the key would look like a closed one.
+    if !table.contains_key("leads_to") {
+        faults.push(format!("{where_str}: leads_to: missing"));
+    }
     let leads_to = opt_allow_empty_str(where_str, &table, "leads_to", faults).unwrap_or_default();
 
     if let Some(ctx) = pieces {
@@ -521,9 +641,12 @@ fn parse_finding_file(
 
 /// Checks `cdsr` (`reviews/<category>/<entry path>/<date>-<name>.toml`), and against `--pieces` if given.
 pub fn check_cdsr(dir: &Path, pieces: Option<&Path>) -> Result<ReviewsReport> {
-    let scan = tree::from_folder_parts(dir, &["README.md", "template.toml", "reviews"])?;
+    let scan =
+        tree::from_folder_parts(dir, &["README.md", "guide.md", "template.toml", "reviews"])?;
     let mut faults = Vec::new();
     check_root_file(&scan, "README.md", true, &mut faults);
+    check_root_file(&scan, "guide.md", true, &mut faults);
+    check_root_file(&scan, "template.toml", true, &mut faults);
     check_scan_nodes(&scan, &mut faults);
     if let Some(Node::File(bytes)) = scan.tree.get("template.toml")
         && let Some(src) = shape::utf8("template.toml", bytes, &mut faults)
@@ -686,7 +809,7 @@ pub fn check_family(pieces: &Path) -> Result<FamilyCheckReport> {
     };
     let cdsq_path = crate::piece_dir(pieces, "cdsq");
     let (checks, missing_checks, without_tool, open_findings) = if cdsq_path.is_dir() {
-        let r = check_cdsq(&cdsq_path, Some(pieces))?;
+        let r = checks_report(&cdsq_path, Some(pieces), false)?;
         (r.checks, r.missing_checks, r.without_tool, r.open_findings)
     } else {
         (0, Vec::new(), Vec::new(), Vec::new())
@@ -776,6 +899,15 @@ fn check_offers(
         labels.push(label);
         need_str(&ctx, offer, "line", faults);
         check_opt_str(&ctx, offer, "media", faults);
+        for key in ["line", "media"] {
+            if offer
+                .get(key)
+                .and_then(toml::Value::as_str)
+                .is_some_and(|text| text.contains('\n'))
+            {
+                faults.push(format!("{ctx}: {key}: must be one line"));
+            }
+        }
     }
     labels
 }
@@ -850,6 +982,15 @@ fn parse_review_file(
 
     let entry_str = need_str(where_str, &table, "entry", faults);
     let parsed_expr = parse_entry_expr(where_str, &entry_str, expected_entry_path, faults);
+    if let Some(expr) = &parsed_expr
+        && std::iter::once(&expr.path)
+            .chain(&expr.shared)
+            .any(|path| path.iter().skip(1).any(|segment| segment == "examples"))
+    {
+        faults.push(format!(
+            "{where_str}: entry: {entry_str:?}: examples is no sublevel"
+        ));
+    }
 
     let trial = match table.get("trial") {
         None => {
@@ -1038,6 +1179,10 @@ fn parse_review_file(
                 } else if s != "all" && !is_candidate_letter(s) {
                     faults.push(format!(
                         "{ctx}: candidate: {s:?} must be a lowercase letter or \"all\""
+                    ));
+                } else if s != "all" && !offered.is_empty() && !offered.contains(s) {
+                    faults.push(format!(
+                        "{ctx}: candidate: {s:?} was not among the offered candidates"
                     ));
                 }
             }
@@ -1424,8 +1569,15 @@ pub fn check_cdse(dir: &Path, pieces: Option<&Path>) -> Result<TrialsReport> {
     let scan = tree::from_folder_parts(dir, &["README.md", "guide.md", "trials"])?;
     let mut faults = Vec::new();
     check_root_file(&scan, "README.md", true, &mut faults);
-    check_root_file(&scan, "guide.md", false, &mut faults);
+    check_root_file(&scan, "guide.md", true, &mut faults);
     check_scan_nodes(&scan, &mut faults);
+    if !scan.tree.contains_key("trials/README.md") {
+        faults.push("trials/README.md: missing".to_owned());
+    }
+    // Looked for and not read: studies/ holds whatever a study needs, and large files.
+    if !dir.join("studies/README.md").is_file() {
+        faults.push("studies/README.md: missing".to_owned());
+    }
 
     if !scan.dirs.contains("trials") {
         if matches!(scan.tree.get("trials"), Some(Node::File(_))) {
@@ -1587,7 +1739,11 @@ fn check_trial_dir(
                 ));
             }
             cand_dirs.insert(cid.clone());
-            layout::parse_entry_subtree(scan, &cands_prefix, &cid, "", form, false, faults);
+            let candidate =
+                layout::parse_entry_subtree(scan, &cands_prefix, &cid, "", form, false, faults);
+            if let (Some(candidate), Some(form)) = (candidate, form) {
+                files::check_names([&candidate], form, faults);
+            }
         }
         for cid in made_ids.difference(&cand_dirs) {
             faults.push(format!(
@@ -1601,6 +1757,7 @@ fn check_trial_dir(
         }
     }
 
+    // The person reads the brief before choosing: it must not tell who made what.
     if let Some(brief) = brief_text {
         check_blindness(&brief_path, &brief, &requests, &writers, false, faults);
     }
@@ -1741,7 +1898,7 @@ fn check_blindness(
     text: &str,
     requests: &[String],
     writers: &[String],
-    check_writers: bool,
+    in_candidates: bool,
     faults: &mut Vec<String>,
 ) {
     for req in requests {
@@ -1751,19 +1908,20 @@ fn check_blindness(
             ));
         }
     }
-    if check_writers {
-        for tok in writer_tokens(writers) {
-            if contains_token(text, &tok) {
-                faults.push(format!(
-                    "{path}: writer {tok:?} must not appear inside candidates/"
-                ));
-            }
+    for tok in writer_tokens(writers) {
+        if contains_token(text, &tok) {
+            faults.push(if in_candidates {
+                format!("{path}: writer {tok:?} must not appear inside candidates/")
+            } else {
+                format!("{path}: writer {tok:?} of a candidate is named: the choice is not blind")
+            });
         }
-        if let Some(model) = find_model_name(text) {
-            faults.push(format!(
-                "{path}: model name {model:?} must not appear inside candidates/"
-            ));
-        }
+    }
+    // A brief may name a model it is about; a candidate may not.
+    if in_candidates && let Some(model) = find_model_name(text) {
+        faults.push(format!(
+            "{path}: model name {model:?} must not appear inside candidates/"
+        ));
     }
 }
 
