@@ -128,6 +128,7 @@ family = "Archivo"          # exactly as a look names it
 licence = "OFL-1.1"         # SPDX
 source = "https://..."      # where the files come from
 licence-file = "OFL.txt"
+stands-for = ["sans-serif", "system-ui"]   # optional: names it answers for where no shelf holds them
 
 [[face]]
 file = "Archivo-Regular.ttf"
@@ -138,10 +139,12 @@ style = "normal"            # or "italic"
 | Matter | Rule |
 |---|---|
 | Whose value counts | the field of the entry that describes the category, chosen or referred to, else the usual value |
-| Which font | for each such field the first family of its list that a shelf holds: the client's shelf first (the highest layer's), then ours. Every family before it is named in `fontsWithoutFile` (a generic name such as `sans-serif` too, when nothing before it is held) |
-| One family | one folder of a shelf. Two folders with one family are refused, on one shelf or on two shelves of ours |
+| Which font | for each such field the list is gone through in its order. A name is answered by the family of that name, else by a family that stands for it (`stands-for`); in both the client's shelf comes first (the highest layer's), then ours. A name that a shelf holds as a family is never answered by a stand-in |
+| When the list finds nothing | the usual value of the same field in the category's own `usual.toml` (not what a medium or a kind of work wants of it) is gone through in the same way |
+| What is told | every name that was passed over is in `fontsWithoutFile`; a name answered by a stand-in is not. A font that came as a stand-in says so in `standsFor` (`field`, `name`) |
+| One family | one folder of a shelf. Two folders with one family are refused, on one shelf or on two shelves of ours; so are two families that stand for one name |
 | A folder | holds `font.toml`, the licence file and the faces (`ttf`, `otf`, `woff`, `woff2`), and nothing that `font.toml` does not name. `cds check` says what is missing |
-| What a generator gets | `fonts`, each with `family`, `fields` it serves, `licence`, `level` and `faces`; with `--files` the folders, licence included, as `<dir>/fonts/<folder>/` |
+| What a generator gets | `fonts`, each with `family`, `fields` it serves, `standsFor` where it came as a stand-in, `licence`, `level` and `faces`; with `--files` the folders, licence included, as `<dir>/fonts/<folder>/` |
 
 Files kept in Git LFS are handed over as the files themselves, from the repository's own store; a pointer is never handed over, and nothing is fetched by a lookup.
 

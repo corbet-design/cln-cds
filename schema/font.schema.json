@@ -82,6 +82,13 @@
     "source": {
       "description": "Where the files come from.",
       "type": "string"
+    },
+    "stands-for": {
+      "description": "Names in a list of families that this one answers for where no shelf holds them, such as\n`sans-serif` or `Arial`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     }
   },
   "required": [

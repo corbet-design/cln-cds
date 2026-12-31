@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- A font family can answer for other names (`stands-for` in `font.toml`), so that `sans-serif`, `system-ui` or `Arial` get a file; the door says so in `fonts[].standsFor`.
+- A face field whose list finds no file at all gets the category's own usual face.
+
 ## 0.4.0
 
 - The two draft styles are gone; the catalogue starts empty. A style comes into being only when it is named.

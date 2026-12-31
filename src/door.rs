@@ -368,6 +368,19 @@ fn own_shelves(checkouts: &BTreeMap<String, (String, Checkout)>) -> Result<Vec<S
     let mut out: Vec<Shelved> = Vec::new();
     for (piece, checkout) in checkouts.values() {
         for family in files::read_shelf(checkout)? {
+            // Our shelves count as one: a family is held once, and one family stands for a name.
+            let twice = family.font.stands_for.iter().find_map(|stood| {
+                out.iter()
+                    .find(|s| s.family.font.stands_for.contains(stood))
+                    .filter(|s| s.level != format!("own/{piece}"))
+                    .map(|s| (stood, s.level.trim_start_matches("own/").to_owned()))
+            });
+            if let Some((stood, other)) = twice {
+                return Err(Refusal::conflict(format!(
+                    "{stood:?} is stood for on the shelf of {other} and by {piece}/{}",
+                    family.path
+                )));
+            }
             let name = &family.font.family;
             if let Some(other) = out.iter().find(|s| s.family.font.family == *name) {
                 return Err(Refusal::conflict(format!(

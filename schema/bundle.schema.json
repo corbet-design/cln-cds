@@ -201,6 +201,13 @@
         },
         "licence": {
           "type": "string"
+        },
+        "standsFor": {
+          "description": "Where it came in place of a name that no shelf holds as a family.",
+          "items": {
+            "$ref": "#/$defs/StandsFor"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -686,6 +693,23 @@
       ],
       "type": "object"
     },
+    "StandsFor": {
+      "additionalProperties": false,
+      "description": "A name of a field's list that another family answers for.",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "name"
+      ],
+      "type": "object"
+    },
     "Text": {
       "additionalProperties": false,
       "description": "A text of `context/`.",
@@ -728,7 +752,7 @@
     },
     "WithoutFile": {
       "additionalProperties": false,
-      "description": "A family that a field names before any family that has a file.",
+      "description": "A family that a field names and that no file was found for.",
       "properties": {
         "family": {
           "type": "string"

@@ -29,8 +29,8 @@ JSON is camelCase. Every shape carries `"contract": 1`. Schemas are JSON Schema 
 | `rules` | the rules of all layers merged |
 | `provenance` | for every merged key, written as TOML writes it (`a.b`, `a."b.c"`), the `layer` and `source` that set it |
 | `entries` | when the style names `[entries]` or `--entry` is given: resolved category entries keyed by category, each with `piece`, `commit`, `digest`, `asked`, `resolved`, `about`, `state`, `fallbacks`, `fields` (including `category` on `ref` fields), `parts`, `words`, `examples`, `files` (only where the entry holds some: `name`, `path`, `mediaType`, `digest`, `size`, `level`), `references` |
-| `fonts` | only where a shelf holds a family that the design names: `family`, `fields` (as `<category>.<field>`), `licence`, `level` (`own/<piece>`, `client/<folder>` or `campaign/<folder>`), `faces` (`path`, `weight`, `style`, `mediaType`, `digest`, `size`) |
-| `fontsWithoutFile` | only where a family is named that no shelf holds: `field`, `family` |
+| `fonts` | only where a shelf answers a name that the design or the category's usual value gives: `family`, `fields` (as `<category>.<field>`), `standsFor` (`field`, `name`; only where it came as a stand-in), `licence`, `level` (`own/<piece>`, `client/<folder>` or `campaign/<folder>`), `faces` (`path`, `weight`, `style`, `mediaType`, `digest`, `size`) |
+| `fontsWithoutFile` | only where a name was passed over, no shelf holding it or standing for it: `field`, `family` |
 
 A `descriptor` is the core of the OCI content descriptor: `mediaType`, `digest` (`sha256:<hex>`), `size`. Paths are relative to the piece, so a part of a style is seen by its path (`styles/<style>/...`). The bundle names files; their bytes are read from the checkout at `commit`.
 
@@ -80,7 +80,7 @@ A client or campaign folder may also hold `entries/<category>/entry.toml` (with 
 |---|---|
 | `invalid` | a piece, declaration, style, query or command line that breaks a rule; a style that is not for the kind; a file where a folder is asked or the reverse; a folder that is no committed part of a git checkout |
 | `not_found` | no row takes the kind, no such style, a declared piece without a checkout; with `--files`, a file kept in Git LFS that is not on this machine |
-| `conflict` | a rule key set by two own pieces, or by a style part and its folder; one font family on two shelves of ours; a folder for `--files` that is not empty; a stale `LOADING.md` or schema |
+| `conflict` | a rule key set by two own pieces, or by a style part and its folder; one font family, or two that stand for one name, on two shelves of ours; a folder for `--files` that is not empty; a stale `LOADING.md` or schema |
 | `unavailable` | git or the file system cannot answer: git missing, a repository owned by another user or damaged. Only the first line of git's message is passed on |
 
 ## Design notes

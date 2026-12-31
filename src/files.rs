@@ -280,6 +280,10 @@ pub struct FontToml {
     pub source: String,
     /// The file beside this one that holds the licence's text.
     pub licence_file: String,
+    /// Names in a list of families that this one answers for where no shelf holds them, such as
+    /// `sans-serif` or `Arial`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stands_for: Vec<String>,
     pub face: Vec<FaceToml>,
 }
 
@@ -307,6 +311,8 @@ pub(crate) fn parse_shelf(scan: &Scan, faults: &mut Vec<String>) -> Vec<Family> 
     }
     let mut out = Vec::new();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    // Which folder stands for a name: one of a shelf, so that the answer does not hang on order.
+    let mut standing: BTreeMap<String, String> = BTreeMap::new();
     for folder in layout::direct_child_dirs(scan, &root) {
         let dir = format!("{SHELF}/{folder}");
         if !is_plain_name(&folder) {
@@ -364,6 +370,11 @@ pub(crate) fn parse_shelf(scan: &Scan, faults: &mut Vec<String>) -> Vec<Family> 
                 font.family
             ));
         }
+        for name in font.stands_for.iter().collect::<BTreeSet<_>>() {
+            if let Some(other) = standing.insert(name.clone(), dir.clone()) {
+                faults.push(format!("{dir}: {other} already stands for {name:?}"));
+            }
+        }
         out.push(Family {
             path: dir,
             font,
@@ -392,6 +403,7 @@ fn parse_font(where_str: &str, bytes: &[u8], faults: &mut Vec<String>) -> Option
             "licence",
             "source",
             "licence-file",
+            "stands-for",
             "face",
         ],
         faults,
@@ -474,6 +486,17 @@ pub struct Font {
     /// Whose shelf it is from: `own/<piece>`, or a client's or campaign's level.
     pub level: String,
     pub faces: Vec<FontFace>,
+    /// Where it came in place of a name that no shelf holds as a family.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stands_for: Vec<StandsFor>,
+}
+
+/// A name of a field's list that another family answers for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StandsFor {
+    pub field: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -489,7 +512,7 @@ pub struct FontFace {
     pub size: u64,
 }
 
-/// A family that a field names before any family that has a file.
+/// A family that a field names and that no file was found for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WithoutFile {
@@ -497,13 +520,23 @@ pub struct WithoutFile {
     pub family: String,
 }
 
-/// The fields that name fonts, each with the families in its order: what the described entry sets,
-/// else the usual value. `checkouts` are the categories, by name.
+/// A field that names fonts.
+pub(crate) struct Wanted {
+    /// As `<category>.<field>`.
+    pub field: String,
+    /// What the described entry sets, else the usual value, in its order.
+    pub families: Vec<String>,
+    /// The usual value of the field's own category: what serves when none of `families` does.
+    /// Not the medium's wishes, which may name faces that nobody holds either.
+    pub usual: Vec<String>,
+}
+
+/// The fields that name fonts. `checkouts` are the categories, by name.
 pub(crate) fn wanted(
     checkouts: &BTreeMap<String, (String, Checkout)>,
     described: &BTreeMap<&str, &LoadedEntry>,
     usual: &Values,
-) -> Result<Vec<(String, Vec<String>)>> {
+) -> Result<Vec<Wanted>> {
     let mut out = Vec::new();
     for (category, (_, checkout)) in checkouts {
         // Only the marks are read: a fault in a form that this design does not load is not its
@@ -511,13 +544,18 @@ pub(crate) fn wanted(
         let Ok(form) = checkout.text("form.toml")?.parse::<toml::Table>() else {
             continue;
         };
-        let marked = form
+        let marked: Vec<&str> = form
             .get("field")
             .and_then(toml::Value::as_array)
             .into_iter()
             .flatten()
             .filter(|f| f.get("shelf").and_then(toml::Value::as_str) == Some(SHELF))
-            .filter_map(|f| f.get("id").and_then(toml::Value::as_str));
+            .filter_map(|f| f.get("id").and_then(toml::Value::as_str))
+            .collect();
+        if marked.is_empty() {
+            continue;
+        }
+        let own_usual = own_usual(checkout, category)?;
         for id in marked {
             let chosen = described
                 .get(category.as_str())
@@ -526,40 +564,102 @@ pub(crate) fn wanted(
             let value = chosen.or_else(|| usual.get(category).and_then(|u| u.get(id)));
             let families = value.map(strings).unwrap_or_default();
             if !families.is_empty() {
-                out.push((format!("{category}.{id}"), families));
+                let usual = own_usual
+                    .get(id)
+                    .and_then(toml::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                out.push(Wanted {
+                    field: format!("{category}.{id}"),
+                    families,
+                    usual,
+                });
             }
         }
     }
     Ok(out)
 }
 
-/// For each field the first of its families that a shelf holds, from the first shelf that holds
-/// it. `shelves` are in the order in which they count. Every family passed on the way is named:
+/// What a category's `usual.toml` says about its own fields; empty where it says nothing.
+fn own_usual(checkout: &Checkout, category: &str) -> Result<toml::Table> {
+    if checkout.list(&[layout::USUAL])?.is_empty() {
+        return Ok(toml::Table::new());
+    }
+    let mut table = checkout
+        .text(layout::USUAL)?
+        .parse::<toml::Table>()
+        .unwrap_or_default();
+    Ok(match table.remove(category) {
+        Some(toml::Value::Table(own)) => own,
+        _ => toml::Table::new(),
+    })
+}
+
+/// For each field the first name of its list that a shelf answers, else the first of its usual
+/// list. `shelves` are in the order in which they count. Every name passed on the way is told:
 /// whoever sets the work would otherwise get another font without knowing.
-pub(crate) fn resolve(
-    wanted: &[(String, Vec<String>)],
-    shelves: &[Shelved],
-) -> (Vec<Font>, Vec<WithoutFile>) {
+pub(crate) fn resolve(wanted: &[Wanted], shelves: &[Shelved]) -> (Vec<Font>, Vec<WithoutFile>) {
     let mut fonts: Vec<Font> = Vec::new();
     let mut without = Vec::new();
-    for (field, families) in wanted {
-        for name in families {
-            let Some(held) = shelves.iter().find(|s| s.family.font.family == *name) else {
-                without.push(WithoutFile {
-                    field: field.clone(),
-                    family: name.clone(),
-                });
-                continue;
-            };
-            if let Some(font) = fonts.iter_mut().find(|f| f.family == *name) {
-                font.fields.push(field.clone());
-            } else {
-                fonts.push(font(held, field));
+    for want in wanted {
+        let mut passed = Vec::new();
+        let found = first_held(&want.families, shelves, &mut passed)
+            .or_else(|| first_held(&want.usual, shelves, &mut passed));
+        without.extend(passed.into_iter().map(|name| WithoutFile {
+            field: want.field.clone(),
+            family: name.to_owned(),
+        }));
+        let Some((held, stood_for)) = found else {
+            continue;
+        };
+        let known = fonts
+            .iter()
+            .position(|f| f.family == held.family.font.family && f.level == held.level);
+        let at = match known {
+            Some(at) => {
+                fonts[at].fields.push(want.field.clone());
+                at
             }
-            break;
+            None => {
+                fonts.push(font(held, &want.field));
+                fonts.len() - 1
+            }
+        };
+        if let Some(name) = stood_for {
+            fonts[at].stands_for.push(StandsFor {
+                field: want.field.clone(),
+                name: name.to_owned(),
+            });
         }
     }
     (fonts, without)
+}
+
+/// The first of `names` that a shelf answers: with the family of that name, else with one that
+/// stands for it, which is then also returned. The names before it are added to `passed`.
+fn first_held<'a, 's>(
+    names: &'a [String],
+    shelves: &'s [Shelved],
+    passed: &mut Vec<&'a str>,
+) -> Option<(&'s Shelved, Option<&'a str>)> {
+    for name in names {
+        if let Some(held) = shelves.iter().find(|s| s.family.font.family == *name) {
+            return Some((held, None));
+        }
+        if let Some(held) = shelves
+            .iter()
+            .find(|s| s.family.font.stands_for.contains(name))
+        {
+            return Some((held, Some(name)));
+        }
+        if !passed.contains(&name.as_str()) {
+            passed.push(name);
+        }
+    }
+    None
 }
 
 fn font(held: &Shelved, field: &str) -> Font {
@@ -583,6 +683,7 @@ fn font(held: &Shelved, field: &str) -> Font {
         licence: family.font.licence.clone(),
         level: held.level.clone(),
         faces: faces.collect(),
+        stands_for: Vec::new(),
     }
 }
 

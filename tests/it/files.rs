@@ -445,6 +445,148 @@ margin = 1
     assert!(message.contains("missing context/"), "{message}");
 }
 
+/// A family that answers for other names, as `sans-serif`.
+fn stand_in(dir: &Path, folder: &str, name: &str, names: &str) {
+    family(dir, folder, name, name);
+    let at = dir.join(format!("fonts/{folder}/font.toml"));
+    let toml = std::fs::read_to_string(&at).unwrap();
+    let toml = toml.replace("[[face]]", &format!("stands-for = [{names}]\n\n[[face]]"));
+    std::fs::write(at, toml).unwrap();
+}
+
+/// The families handed over, each with the names it stands for, and the names without a file.
+fn taken(bundle: &Bundle) -> (Vec<String>, Vec<String>) {
+    let families = bundle.fonts.iter().map(|f| {
+        let stood: Vec<String> = f
+            .stands_for
+            .iter()
+            .map(|s| format!("{}={}", s.field, s.name))
+            .collect();
+        format!(
+            "{} for {} [{}]",
+            f.family,
+            f.fields.join(","),
+            stood.join(",")
+        )
+    });
+    let without = bundle
+        .fonts_without_file
+        .iter()
+        .map(|w| format!("{}: {}", w.field, w.family));
+    (families.collect(), without.collect())
+}
+
+#[test]
+fn a_family_stands_for_names_and_the_usual_face_is_the_last_resort() {
+    let (pieces, brand, look) = with_categories("fonts-stands-for");
+    let names = "\"sans-serif\", \"system-ui\"";
+    stand_in(&look, "plain-sans", "Plain Sans", names);
+    stand_in(&look, "plain-serif", "Plain Serif", "\"serif\"");
+    stand_in(
+        &look,
+        "plain-mono",
+        "Plain Mono",
+        "\"monospace\", \"ui-monospace\"",
+    );
+    for (name, faces) in [
+        ("generic", "[\"system-ui\", \"sans-serif\"]"),
+        ("theirs", "[\"Inter\", \"sans-serif\"]"),
+        ("serif", "[\"X\", \"serif\"]"),
+        ("nowhere", "[\"Nowhere\"]"),
+    ] {
+        entry(
+            &look,
+            &format!("entries/{name}"),
+            &format!("[fields]\nbody-face = {faces}\nmono-face = [\"ui-monospace\"]\n"),
+        );
+    }
+    commit(&brand);
+    commit(&look);
+    cds::layout::check(&look).unwrap();
+
+    let mono = "Plain Mono for look.mono-face [look.mono-face=ui-monospace]";
+    let got = |name: &str| taken(&ask(&pieces, &Above::default(), &[("look", name)]));
+    // A generic name that is answered is not one without a file.
+    let (fonts, without) = got("generic");
+    assert_eq!(
+        fonts,
+        [
+            "Plain Sans for look.body-face [look.body-face=system-ui]",
+            mono
+        ]
+    );
+    assert!(without.is_empty(), "{without:?}");
+    let (fonts, without) = got("theirs");
+    assert_eq!(
+        fonts,
+        [
+            "Plain Sans for look.body-face [look.body-face=sans-serif]",
+            mono
+        ]
+    );
+    assert_eq!(without, ["look.body-face: Inter"]);
+    let (fonts, without) = got("serif");
+    assert_eq!(
+        fonts[0],
+        "Plain Serif for look.body-face [look.body-face=serif]"
+    );
+    assert_eq!(without, ["look.body-face: X"]);
+    // Nothing of the list: the usual face, which came by its own name.
+    let (fonts, without) = got("nowhere");
+    assert_eq!(fonts[0], "Plain Sans for look.body-face []");
+    assert_eq!(without, ["look.body-face: Nowhere"]);
+
+    // The usual face of the category itself, not what a kind of work wants of it.
+    write(
+        &pieces.join("cdsa"),
+        "usual.toml",
+        "contract = 1\n\n[graphic.look]\nbody-face = [\"Poster Face\"]\n",
+    );
+    commit(&pieces.join("cdsa"));
+    let (fonts, without) = taken(&ask(&pieces, &Above::default(), &[]));
+    assert!(
+        fonts[0].starts_with("Plain Sans for look.body-face"),
+        "{fonts:?}"
+    );
+    assert_eq!(without, ["look.body-face: Poster Face"]);
+
+    // A client's stand-in comes before ours; a family of the name itself before any stand-in.
+    let client = scratch("fonts-stands-for-client");
+    stand_in(
+        &client,
+        "theirs",
+        "Theirs",
+        "\"sans-serif\", \"Plain Sans\"",
+    );
+    commit(&client);
+    let above = Above {
+        client: Some(client),
+        ..Above::default()
+    };
+    let (fonts, _) = taken(&ask(&pieces, &above, &[("look", "theirs")]));
+    assert_eq!(
+        fonts[0],
+        "Theirs for look.body-face [look.body-face=sans-serif]"
+    );
+    let (fonts, _) = taken(&ask(&pieces, &above, &[("look", "nowhere")]));
+    assert_eq!(fonts[0], "Plain Sans for look.body-face []");
+}
+
+#[test]
+fn one_family_of_a_shelf_stands_for_a_name() {
+    let (pieces, brand, look) = with_categories("fonts-stands-twice");
+    stand_in(&look, "one", "One", "\"serif\"");
+    stand_in(&look, "two", "Two", "\"serif\"");
+    commit(&brand);
+    commit(&look);
+    let said = "fonts/two: fonts/one already stands for \"serif\"";
+    let message = cds::layout::check(&look).unwrap_err().to_string();
+    assert!(message.contains(said), "{message}");
+    let refused = ask_with_entries(&pieces, graphic(), &Above::default(), &BTreeMap::new());
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains(said), "{message}");
+}
+
 #[test]
 fn two_folders_with_one_family_are_refused() {
     let (pieces, brand, look) = with_categories("fonts-twice");
